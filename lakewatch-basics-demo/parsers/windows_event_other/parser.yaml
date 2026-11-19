@@ -1,0 +1,110 @@
+description: Any other Windows event (other providers and channels), so that no row is dropped.
+fields:
+- name: raw_event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete <Event> element, also ProcessingErrorData, DebugData, BinaryEventData and EventData
+    children other than Data.
+- name: EventID
+  type: STRING
+  path: System.EventID
+  comment: Event identifier. For a legacy provider with Qualifiers this is the JSON text {"_Qualifiers":..,"_VALUE":..};
+    use win_event_id(EventID) for the number.
+- name: EventIDQualifiers
+  type: STRING
+  path: System.EventID._Qualifiers
+  comment: High-order bits of the event identifier, for legacy providers only.
+- name: Provider
+  type: STRING
+  path: System.Provider._Name
+  comment: Name of the event provider.
+- name: ProviderGuid
+  type: STRING
+  path: System.Provider._Guid
+  comment: GUID of the event provider.
+- name: EventSourceName
+  type: STRING
+  path: System.Provider._EventSourceName
+  comment: Event source name of a legacy provider.
+- name: Version
+  type: STRING
+  path: System.Version
+  comment: Version of the event definition.
+- name: Level
+  type: STRING
+  path: System.Level
+  comment: Severity level (0 = LogAlways, 1 = Critical, 2 = Error, 3 = Warning, 4 = Information, 5 = Verbose).
+- name: Task
+  type: STRING
+  path: System.Task
+  comment: Task of the event.
+- name: Opcode
+  type: STRING
+  path: System.Opcode
+  comment: Opcode of the event.
+- name: Keywords
+  type: STRING
+  path: System.Keywords
+  comment: Keyword bitmask (for example audit success or failure).
+- name: EventRecordID
+  type: STRING
+  path: System.EventRecordID
+  comment: Record number of the event in its log.
+- name: ActivityID
+  type: STRING
+  path: System.Correlation._ActivityID
+  observables:
+  - trace_id
+  comment: Activity ID that groups related events.
+- name: RelatedActivityID
+  type: STRING
+  path: System.Correlation._RelatedActivityID
+  observables:
+  - trace_id
+  comment: Activity ID to which control was transferred.
+- name: ProcessID
+  type: STRING
+  path: System.Execution._ProcessID
+  comment: ID of the process that logged the event.
+- name: ThreadID
+  type: STRING
+  path: System.Execution._ThreadID
+  comment: ID of the thread that logged the event.
+- name: Channel
+  type: STRING
+  path: System.Channel
+  comment: Event log channel (for example Security, System).
+- name: Computer
+  type: STRING
+  path: System.Computer
+  observables:
+  - hostname
+  comment: Name of the computer that logged the event.
+- name: UserID
+  type: STRING
+  path: System.Security._UserID
+  observables:
+  - actor_id
+  comment: Security identifier (SID) of the user context of the provider, if logged.
+- name: Message
+  type: STRING
+  path: RenderingInfo.Message
+  comment: Rendered message, if the forwarder adds it.
+- name: EventData
+  type: VARIANT
+  path: EventData.Data
+  comment: 'Event fields: an array of {_Name, _VALUE} (or plain strings for unnamed Data elements, or
+    one object for a single element). Read with win_event_data(EventData, ''<Name>'') or win_event_data_map(EventData).'
+- name: RenderingInfo
+  type: VARIANT
+  path: RenderingInfo
+  comment: Rendered text of the event (Message, Level, Task, Keywords), if the forwarder adds it.
+- name: UserData
+  type: VARIANT
+  path: UserData
+  comment: Provider-specific event fields that some events (for example Schannel) write instead of EventData.
+time:
+  coalesce:
+  - path: System.TimeCreated._SystemTime
+    time_formats:
+    - '#rfc3339'

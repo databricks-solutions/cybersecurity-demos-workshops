@@ -1,0 +1,26 @@
+resources:
+  jobs:
+    soc_demo_generator:
+      name: "soc_demo_generator (${bundle.target})"
+      description: |-
+        Writes the synthetic logs of the 7 sources to the raw volume. Daily: mode=stream (the last
+        24 hours, the planted incidents fire again near now). First deployment: run it once with
+        mode=seed (history_days of history) before `socdemo deploy`.
+      max_concurrent_runs: 1
+      timeout_seconds: 10800
+      schedule:
+        quartz_cron_expression: ${var.generator_cron}
+        timezone_id: UTC
+        pause_status: ${var.daily_refresh_pause_status}
+      parameters:
+        - {name: mode, default: stream}
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: schema, default: "${var.schema}"}
+        - {name: volume, default: "${var.volume}"}
+        - {name: events_per_day, default: "${var.events_per_day}"}
+        - {name: history_days, default: "${var.history_days}"}
+      tasks:
+        - task_key: generate
+          max_retries: 0   # a retry would write the same files again
+          notebook_task:
+            notebook_path: ../generator/gen_all.py

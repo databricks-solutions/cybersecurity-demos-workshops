@@ -1,0 +1,56 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: excessive_failed_logins_per_user__defender
+description: 'Detects users with more than 5 failed authentication attempts from a single source IP in the last
+  hour, indicating potential brute force activity. Source: {{schema}}.defender_device_events.'
+severity: Medium
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1110
+  technique: Brute Force
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Excessive failed logins for {user_name} from {src_ip}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    failed_attempt_count: '{failed_attempt_count}'
+    first_attempt: '{first_attempt}'
+    hour_bucket: '{hour_bucket}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: excessive_failed_logins_per_user
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             AccountName AS user_name, AccountDomain AS user_domain, RemoteIP AS src_ip,
+             RemoteDeviceName AS src_host, DeviceName AS dst_host,
+             CASE ActionType WHEN 'LogonSuccess' THEN 'Success' WHEN 'LogonFailed' THEN 'Failure' END AS status,
+             LogonType AS logon_type, Protocol AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, ActionType AS event_code, FailureReason AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceLogonEvents' AND ActionType IN ('LogonSuccess', 'LogonFailed')
+      )
+      SELECT user_name, src_ip, window(time, '1 hour').start AS hour_bucket, any_value(source) AS source, max(time) AS time, count(*) AS failed_attempt_count,
+             min(time) AS first_attempt
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND status = 'Failure' AND user_name IS NOT NULL
+      GROUP BY user_name, src_ip, window(time, '1 hour')
+      HAVING count(*) > 5

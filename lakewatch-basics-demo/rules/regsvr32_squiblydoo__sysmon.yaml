@@ -1,0 +1,63 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: regsvr32_squiblydoo__sysmon
+description: 'Detects regsvr32.exe loading scrobj.dll (Script Component Runtime) for COM scriptlet proxy execution,
+  a classic application whitelisting bypass technique. Source: {{schema}}.windows_sysmon_process.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_MEDIUM
+objective: Identifies the Squiblydoo technique where regsvr32.exe is abused to load scrobj.dll, enabling execution
+  of remote COM scriptlets. This bypasses application whitelisting and is commonly used in targeted attacks against
+  government and enterprise networks.
+mitre:
+- taxonomy: Enterprise
+  tactic: Defense Evasion
+  technique_id: T1218
+  technique: System Binary Proxy Execution
+  sub_technique_id: T1218.010
+  sub_technique: Regsvr32
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Regsvr32 scrobj.dll (Squiblydoo) on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: regsvr32_squiblydoo
+  lw.source: sysmon
+  lw.source_table: '{{schema}}.windows_sysmon_process'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'sysmon' AS source,
+             Computer AS host, CAST(NULL AS STRING) AS host_ip,
+             regexp_extract(m['User'], '([^\\\\]+)$', 1) AS user_name,
+             nullif(regexp_extract(m['User'], '^([^\\\\]+)\\\\', 1), '') AS user_domain,
+             regexp_extract(coalesce(m['Image'], ''), '([^\\\\/]+)$', 1) AS proc_name, m['Image'] AS proc_path, m['CommandLine'] AS cmd_line,
+             try_cast(m['ProcessId'] AS BIGINT) AS pid,
+             regexp_extract(coalesce(m['ParentImage'], ''), '([^\\\\/]+)$', 1) AS parent_name, m['ParentImage'] AS parent_path,
+             m['ParentCommandLine'] AS parent_cmd_line,
+             nullif(regexp_extract(m['Hashes'], 'SHA256=([A-Fa-f0-9]{64})', 1), '') AS sha256
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_sysmon_process WHERE EventID = '1')
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND lower(proc_name) = 'regsvr32.exe'
+        AND cmd_line ILIKE '%scrobj.dll%'

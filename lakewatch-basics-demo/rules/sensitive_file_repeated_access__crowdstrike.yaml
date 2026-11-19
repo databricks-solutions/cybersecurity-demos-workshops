@@ -1,0 +1,58 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: sensitive_file_repeated_access__crowdstrike
+description: 'Detects users repeatedly accessing files in sensitive network share paths (sensitive, confidential,
+  secret, private) over a 5-day window. Threshold of 3+ accesses triggers an alert. Maps to MITRE T1039 - Data from
+  Network Shared Drive. Source: {{schema}}.crowdstrike_file.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Collection
+  technique_id: T1039
+  technique: Data from Network Shared Drive
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Repeated access to sensitive file {file_name} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    file_path: '{file_path}'
+    host: '{host}'
+    access_count: '{access_count}'
+    activity_types: '{activity_types}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: sensitive_file_repeated_access
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_file'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS proc_name,
+             CASE WHEN event_simpleName = 'FileOpenInfo' OR event_simpleName LIKE 'CriticalFileAccessed%' THEN 'Open'
+                  WHEN event_simpleName IN ('FileDeleteInfo', 'ExecutableDeleted') THEN 'Delete'
+                  WHEN event_simpleName IN ('FileRenameInfo', 'NewExecutableRenamed') THEN 'Rename'
+                  WHEN event_simpleName IN ('FileSetMode', 'FileTimestampsModified', 'CriticalFileModified') THEN 'Modify'
+                  ELSE 'Create' END AS action,
+             regexp_extract(coalesce(TargetFileName, ''), '([^\\\\/]+)$', 1) AS file_name, TargetFileName AS file_path, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_file
+      )
+      SELECT user_name, file_name, file_path, host, any_value(source) AS source, count(*) AS access_count,
+             min(time) AS first_access, max(time) AS time, array_join(collect_set(action), ', ') AS activity_types
+      FROM src
+      WHERE time >= TIMERANGE_NOW() - INTERVAL 5 DAYS AND time < TIMERANGE_NOW()
+        AND (file_path ILIKE '%sensitive%' OR file_path ILIKE '%confidential%' OR file_path ILIKE '%secret%' OR file_path ILIKE '%private%')
+        AND user_name IS NOT NULL
+      GROUP BY user_name, file_name, file_path, host
+      HAVING count(*) >= 3

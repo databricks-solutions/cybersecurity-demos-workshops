@@ -1,0 +1,195 @@
+description: 'CrowdStrike FDR configuration changes: GPOs, network shares, WMI bindings, systemd units,
+  firewall rules.'
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    in:
+    - ActiveDirectoryAuditGpoModified
+    - NetShareAdd
+    - NetShareDelete
+    - NetShareSecurityModify
+    - WmiFilterConsumerBindingEtw
+    - WmiProviderRegistrationEtw
+    - SystemdServiceCreated
+    - SystemdServiceDeleted
+    - SystemdServicePropertiesChanged
+    - SystemdTimerCreated
+    - SystemdTimerDeleted
+    - SyntheticSystemdTimerCreated
+    - FirewallSetRule
+    - FirewallSetRuleIP4
+    - FirewallSetRuleIP6
+    - FirewallDeleteRule
+    - FirewallDeleteRuleIP4
+    - FirewallDeleteRuleIP6
+    - FirewallChangeOption
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: ObjectDN
+  type: STRING
+- name: ShareName
+  type: STRING
+- name: WmiFilterName
+  type: STRING
+- name: WmiConsumerName
+  type: STRING
+- name: WmiProviderName
+  type: STRING
+- name: SystemdUnitName
+  type: STRING
+- name: FirewallRuleId
+  type: STRING
+- name: FirewallRule
+  type: STRING
+- name: ObjectGuid
+  type: STRING
+- name: SystemdUnitPath
+  type: STRING
+- name: PerformedByAccountObjectName
+  type: STRING
+  observables:
+  - username
+- name: UserName
+  type: STRING
+  observables:
+  - username
+- name: PerformedByAccountObjectSid
+  type: STRING
+  observables:
+  - actor_id
+- name: PerformedByAccountObjectDomain
+  type: STRING
+- name: SourceEndpointAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointHostName
+  type: STRING
+  observables:
+  - hostname
+- name: ClientComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: TargetDomainControllerHostName
+  type: STRING
+  observables:
+  - hostname
+- name: ActiveDirectoryAuditActionType
+  type: INT
+- name: VersionNumber
+  type: BIGINT
+- name: VersionNumberPrevious
+  type: BIGINT
+- name: SharePath
+  type: STRING
+- name: ShareSecuritySddl
+  type: STRING
+- name: ShareRemark
+  type: STRING
+- name: WmiFilterQuery
+  type: STRING
+- name: WmiConsumerType
+  type: STRING
+- name: WmiConsumerCommandLine
+  type: STRING
+- name: WmiConsumerScriptText
+  type: STRING
+- name: WmiProviderType
+  type: STRING
+- name: SystemdUnitFileState
+  type: STRING
+- name: SystemdUnitActiveState
+  type: STRING
+- name: ImageFileName
+  type: STRING
+- name: CommandLine
+  type: STRING
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: RemoteAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: LocalAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: RemoteAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: AuthenticationId
+  type: BIGINT
+- name: FirewallProfile
+  type: INT
+- name: FirewallOptionNumericValue
+  type: BIGINT
+- name: FirewallOption
+  type: STRING
+- name: FirewallOptionStringValue
+  type: STRING
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

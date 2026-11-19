@@ -1,0 +1,63 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: login_from_tor_exit_node__defender
+description: 'A successful authentication sourced from a known Tor exit-relay range — anonymized access with valid
+  credentials. Source: {{schema}}.defender_device_events.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: Fires on any successful authentication whose source IP falls in a known Tor exit-relay range. Legitimate
+  users rarely authenticate through Tor; a success (not just an attempt) from an anonymizing proxy indicates credential
+  misuse over an obfuscated channel and is a common initial-access vector. Confirmed in hunt HUNT-2026-08-25, where
+  185.220.101.42 was the entry point for the alice.suspect credential compromise (into WIN-EP05 and the Azure Portal)
+  that led to a lateral-movement chain onto a Domain Controller. The IP predicate here covers the confirmed cluster;
+  for production, feed it from a maintained Tor exit-node list or an IP-reputation enrichment rather than a hardcoded
+  range.
+mitre:
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1090
+  technique: Proxy
+  sub_technique_id: T1090.003
+  sub_technique: Multi-hop Proxy
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Login from Tor exit node {src_ip} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    dst_host: '{dst_host}'
+    auth_protocol: '{auth_protocol}'
+    country: '{country}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: login_from_tor_exit_node
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             AccountName AS user_name, AccountDomain AS user_domain, RemoteIP AS src_ip,
+             RemoteDeviceName AS src_host, DeviceName AS dst_host,
+             CASE ActionType WHEN 'LogonSuccess' THEN 'Success' WHEN 'LogonFailed' THEN 'Failure' END AS status,
+             LogonType AS logon_type, Protocol AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, ActionType AS event_code, FailureReason AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceLogonEvents' AND ActionType IN ('LogonSuccess', 'LogonFailed')
+      )
+      SELECT time, lw_id, source, user_name, src_ip, dst_host, auth_protocol, country, city
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success' AND src_ip IS NOT NULL
+        -- the Tor exit-relay cluster 185.220.100.0/22 (confirmed in a hunt); a maintained Tor exit list would be better
+        AND src_ip RLIKE '^185\\.220\\.10[0-3]\\.'

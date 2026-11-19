@@ -1,0 +1,35 @@
+description: Secure configuration knowledge base (DeviceTvmSecureConfigurationAssessmentKB export, no envelope).
+  The export has no event time, so Lakewatch uses the ingestion time.
+fields:
+- name: raw_event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete source record, also the keys without a column of their own.
+- name: ConfigurationId
+  type: STRING
+  required: true
+- name: ConfigurationImpact
+  type: STRING
+- name: ConfigurationName
+  type: STRING
+- name: ConfigurationDescription
+  type: STRING
+- name: RiskDescription
+  type: STRING
+- name: ConfigurationCategory
+  type: STRING
+- name: ConfigurationSubcategory
+  type: STRING
+- name: ConfigurationBenchmarks
+  type: VARIANT
+- name: Tags
+  type: VARIANT
+- name: RemediationOptions
+  type: STRING
+time:
+  coalesce:
+  - path: Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+    - MMM d, yyyy h:mm:ss a

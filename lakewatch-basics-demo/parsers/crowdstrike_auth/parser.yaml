@@ -1,0 +1,196 @@
+description: CrowdStrike FDR logon, logoff, Active Directory authentication and SSO events.
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    in:
+    - UserLogoff
+    - UserLogon
+    - UserLogonFailed
+    - UserLogonFailed2
+    - ActiveDirectoryAuthentication
+    - ActiveDirectoryAuthenticationFailure
+    - ActiveDirectoryInteractiveDomainLogon
+    - ActiveDirectoryServiceAccessRequest
+    - ActiveDirectoryServiceAccessRequestFailure
+    - SsoUserLogon
+    - SsoUserLogonFailure
+    - SsoApplicationAccess
+    - SsoApplicationAccessFailure
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: UserName
+  type: STRING
+  observables:
+  - username
+- name: SourceAccountSamAccountName
+  type: STRING
+  observables:
+  - username
+- name: SourceAccountUserName
+  type: STRING
+  observables:
+  - username
+- name: UserSid
+  type: STRING
+  observables:
+  - actor_id
+- name: SourceAccountObjectSid
+  type: STRING
+  observables:
+  - actor_id
+- name: UserIsAdmin
+  type: INT
+- name: LogonDomain
+  type: STRING
+- name: SourceAccountDomain
+  type: STRING
+- name: LogonType
+  type: INT
+- name: ActiveDirectoryAuthenticationMethod
+  type: INT
+- name: SsoEventSource
+  type: INT
+- name: RemoteAccount
+  type: INT
+- name: SourceEndpointAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointHostName
+  type: STRING
+  observables:
+  - hostname
+- name: LocationCountryCode
+  type: STRING
+- name: TargetServerHostName
+  type: STRING
+  observables:
+  - hostname
+- name: TargetDomainControllerHostName
+  type: STRING
+  observables:
+  - hostname
+- name: TargetServerAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: TargetServerAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: TargetServiceAccessIdentifier
+  type: STRING
+- name: SsoApplicationIdentifier
+  type: STRING
+- name: UserPrincipal
+  type: STRING
+  observables:
+  - username
+- name: UserFlags
+  type: BIGINT
+- name: UserLogonFlags
+  type: BIGINT
+- name: LogonServer
+  type: STRING
+  observables:
+  - hostname
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: ClientComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: RemoteAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: RemoteAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: AuthenticationPackage
+  type: STRING
+- name: LogoffTime
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: LogonTime
+  type: STRING
+  comment: Epoch seconds. STRING, because UserLogonFailed sends "" (a TIMESTAMP column would reject the
+    row); read it as timestamp_seconds(try_cast(LogonTime AS DOUBLE)).
+- name: AuthenticationId
+  type: BIGINT
+- name: SubStatus
+  type: BIGINT
+- name: Status
+  type: BIGINT
+- name: TargetProcessId
+  type: BIGINT
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

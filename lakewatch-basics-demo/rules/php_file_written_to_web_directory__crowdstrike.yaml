@@ -1,0 +1,59 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: php_file_written_to_web_directory__crowdstrike
+description: 'Web server account created, modified, or renamed a PHP-family file in a web root or upload path Source:
+  {{schema}}.crowdstrike_file.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_MEDIUM
+objective: Detects the web server service account (www-data, apache, nginx, IIS AppPool) writing .php/.phtml/.php5/.phar/.inc
+  files under web roots, upload/image directories, or temp paths - the typical webshell drop step.
+mitre:
+- taxonomy: Enterprise
+  tactic: Persistence
+  technique_id: T1505
+  technique: Server Software Component
+  sub_technique_id: T1505.003
+  sub_technique: Web Shell
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: 1h
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: PHP file written to a web directory on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    file_path: '{file_path}'
+    proc_name: '{proc_name}'
+    action: '{action}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: php_file_written_to_web_directory
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_file'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS proc_name,
+             CASE WHEN event_simpleName = 'FileOpenInfo' OR event_simpleName LIKE 'CriticalFileAccessed%' THEN 'Open'
+                  WHEN event_simpleName IN ('FileDeleteInfo', 'ExecutableDeleted') THEN 'Delete'
+                  WHEN event_simpleName IN ('FileRenameInfo', 'NewExecutableRenamed') THEN 'Rename'
+                  WHEN event_simpleName IN ('FileSetMode', 'FileTimestampsModified', 'CriticalFileModified') THEN 'Modify'
+                  ELSE 'Create' END AS action,
+             regexp_extract(coalesce(TargetFileName, ''), '([^\\\\/]+)$', 1) AS file_name, TargetFileName AS file_path, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_file
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, proc_name, action, file_path, file_name
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND action IN ('Create', 'Modify', 'Rename')
+        AND lower(file_name) RLIKE '\\.(php[0-9]?|phtml|phar|inc)$'
+        AND lower(replace(file_path, '\\\\', '/')) RLIKE '(^/var/www/|^/srv/www/|^/usr/share/nginx/html/|/inetpub/wwwroot/|/uploads?/|/images?/|^/tmp/|^/var/tmp/|^/dev/shm/)'
+        AND coalesce(user_name, '') RLIKE '(?i)^(www-data|apache|nginx|httpd)$|^iis apppool\\\\'

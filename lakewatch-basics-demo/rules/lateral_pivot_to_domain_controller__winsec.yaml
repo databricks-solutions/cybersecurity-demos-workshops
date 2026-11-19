@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: lateral_pivot_to_domain_controller__winsec
+description: 'A Domain-Controller logon sourced from a non-DC application/data server — a server-to-server pivot.
+  Source: {{schema}}.windows_security_authentication.'
+severity: Critical
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: Fires on a Domain-Controller authentication (srv-dc-*) whose source host is another, non-DC server (SQL,
+  fileshare, web, exchange, backup, monitor, or VPN server). Interactive DC administration comes from workstations
+  or dedicated jump hosts, not from application or data servers, so a server-to-DC logon is a lateral-movement pivot
+  toward the identity crown jewel. Unlike the peer-group rule, this needs no user allowlist — it keys on the path
+  shape. Confirmed in hunt HUNT-2026-08-25 (srv-sql-01 -> srv-dc-01 by alice.suspect). If legitimate server-to-DC
+  automation exists, allowlist those specific source hosts.
+mitre:
+- taxonomy: Enterprise
+  tactic: Lateral Movement
+  technique_id: T1021
+  technique: Remote Services
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Lateral pivot from {src_host} to domain controller {target_dc} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    src_ip: '{src_ip}'
+    auth_protocol: '{auth_protocol}'
+    logon_type: '{logon_type}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: lateral_pivot_to_domain_controller
+  lw.source: winsec
+  lw.source_table: '{{schema}}.windows_security_authentication'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'winsec' AS source,
+             m['TargetUserName'] AS user_name, m['TargetDomainName'] AS user_domain,
+             CASE WHEN m['IpAddress'] IN ('-', '') THEN NULL ELSE regexp_replace(m['IpAddress'], '^::ffff:', '') END AS src_ip,
+             nullif(m['WorkstationName'], '-') AS src_host, Computer AS dst_host,
+             CASE EventID WHEN '4624' THEN 'Success' ELSE 'Failure' END AS status,
+             m['LogonType'] AS logon_type, m['AuthenticationPackageName'] AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, EventID AS event_code, m['Status'] AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_security_authentication WHERE EventID IN ('4624', '4625'))
+      )
+      SELECT time, lw_id, source, user_name, src_host, src_ip, dst_host AS target_dc, auth_protocol, logon_type
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success'
+        AND dst_host RLIKE '(?i)srv-dc-'
+        -- the source is a non-DC server (SQL, file share, web, Exchange, backup, monitoring, VPN)
+        AND src_host RLIKE '(?i)srv-(sql|fileshare|web|exchange|backup|monitor|vpn)-'

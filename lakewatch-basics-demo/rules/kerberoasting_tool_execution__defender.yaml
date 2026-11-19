@@ -1,0 +1,78 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: kerberoasting_tool_execution__defender
+description: 'Detects execution of known Kerberoasting tools and techniques on endpoints via command-line patterns,
+  including Rubeus, Invoke-Kerberoast, Impacket GetUserSPNs, Mimikatz, PowerShell Kerberos API abuse, SPN enumeration,
+  and offline hash cracking. Source: {{schema}}.defender_device_events.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1558
+  technique: Steal or Forge Kerberos Tickets
+  sub_technique_id: T1558.003
+  sub_technique: Kerberoasting
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Kerberoasting tool ({detection_technique}) on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+    detection_technique: '{detection_technique}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: kerberoasting_tool_execution
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             DeviceName AS host, CAST(NULL AS STRING) AS host_ip, AccountName AS user_name, AccountDomain AS user_domain,
+             regexp_extract(coalesce(FileName, ''), '([^\\\\/]+)$', 1) AS proc_name,
+             CASE WHEN FolderPath IS NULL OR FolderPath IN ('', '.') THEN FileName ELSE FolderPath END AS proc_path,
+             ProcessCommandLine AS cmd_line, ProcessId AS pid,
+             regexp_extract(coalesce(InitiatingProcessFileName, ''), '([^\\\\/]+)$', 1) AS parent_name, InitiatingProcessFileName AS parent_path,
+             InitiatingProcessCommandLine AS parent_cmd_line, SHA256 AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceProcessEvents'
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256,
+             CASE
+               WHEN cmd_line ILIKE '%Rubeus%' AND cmd_line ILIKE '%kerberoast%' THEN 'Rubeus Kerberoast'
+               WHEN cmd_line ILIKE '%Invoke-Kerberoast%' THEN 'Invoke-Kerberoast'
+               WHEN cmd_line ILIKE '%GetUserSPNs%' THEN 'Impacket GetUserSPNs'
+               WHEN cmd_line ILIKE '%kerberos::list%' OR cmd_line ILIKE '%kerberos::ask%' THEN 'Mimikatz Kerberos'
+               WHEN cmd_line ILIKE '%KerberosRequestorSecurityToken%' THEN 'PowerShell Kerberos Token Request'
+               WHEN cmd_line ILIKE '%Request-SPNTicket%' THEN 'PowerShell Request-SPNTicket'
+               WHEN cmd_line ILIKE '%kerberoast%' THEN 'Generic Kerberoast Tool'
+               WHEN proc_name ILIKE 'setspn%' THEN 'SPN Enumeration via setspn'
+               WHEN cmd_line ILIKE '%hashcat%' AND cmd_line ILIKE '%13100%' THEN 'Hashcat Kerberos Cracking'
+             END AS detection_technique
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND (
+          cmd_line ILIKE '%kerberoast%'
+          OR cmd_line ILIKE '%GetUserSPNs%'
+          OR cmd_line ILIKE '%kerberos::list%' OR cmd_line ILIKE '%kerberos::ask%'
+          OR cmd_line ILIKE '%KerberosRequestorSecurityToken%'
+          OR cmd_line ILIKE '%Request-SPNTicket%'
+          OR (proc_name ILIKE 'setspn%' AND (cmd_line ILIKE '%-Q%' OR cmd_line ILIKE '%-T%') AND cmd_line LIKE '%*/*%')
+          OR (cmd_line ILIKE '%hashcat%' AND cmd_line ILIKE '%13100%')
+        )

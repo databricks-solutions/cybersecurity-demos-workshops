@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: rc4_kerberos_service_ticket__winsec
+description: 'Detects Kerberos TGS requests (Event 4769) using RC4 encryption (0x17) in an environment that uses
+  AES. RC4 tickets are a strong indicator of Golden Ticket attacks where an attacker has forged a TGT using the
+  krbtgt hash. Source: {{schema}}.windows_security_authentication.'
+severity: Critical
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: 'In a modern Active Directory environment configured for AES encryption, legitimate Kerberos service
+  ticket requests use AES-256 (0x12) or AES-128 (0x11). When a TGS request (Event 4769) uses RC4 (0x17), it strongly
+  suggests the ticket was forged using a tool like mimikatz with the krbtgt password hash — the hallmark of a Golden
+  Ticket attack (MITRE T1558.001). This rule parses the TicketEncryptionType from Windows Security Event 4769 raw
+  data and fires when RC4 is detected for non-machine accounts. Validated against live data: detected 18 RC4 tickets
+  from 10.10.52.77 for 6 admin accounts across 3 AD domains on 2026-10-20.'
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1558
+  technique: Steal or Forge Kerberos Tickets
+  sub_technique_id: T1558.001
+  sub_technique: Golden Ticket
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: RC4 Kerberos service tickets requested from {src_ip}
+  event_time_column: time
+  default_context: false
+  context:
+    target_users: '{target_users}'
+    target_services: '{target_services}'
+    domain_controllers: '{domain_controllers}'
+    rc4_ticket_count: '{rc4_ticket_count}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: rc4_kerberos_service_ticket
+  lw.source: winsec
+  lw.source_table: '{{schema}}.windows_security_authentication'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'winsec' AS source,
+             regexp_replace(m['IpAddress'], '^::ffff:', '') AS src_ip, Computer AS dc_host,
+             m['TargetUserName'] AS target_user, m['TargetDomainName'] AS target_domain,
+             m['ServiceName'] AS service_name, lower(m['TicketEncryptionType']) AS encryption_type, m['Status'] AS status
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_security_authentication WHERE EventID = '4769')
+      )
+      SELECT src_ip, max(time) AS time, any_value(source) AS source,
+             array_join(collect_set(target_user), ', ') AS target_users, array_join(collect_set(target_domain), ', ') AS target_domains,
+             array_join(collect_set(service_name), ', ') AS target_services, array_join(collect_set(dc_host), ', ') AS domain_controllers,
+             count(*) AS rc4_ticket_count, min(time) AS first_seen
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = '0x0'
+        AND encryption_type = '0x17' AND target_user NOT LIKE '%$'
+      GROUP BY src_ip

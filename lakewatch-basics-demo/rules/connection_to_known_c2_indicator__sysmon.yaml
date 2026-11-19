@@ -1,0 +1,64 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: connection_to_known_c2_indicator__sysmon
+description: 'Any connection to a C2 IP confirmed in hunt HUNT-2026-08-25 — catches low-volume hosts the periodicity
+  rule misses. Source: {{schema}}.windows_sysmon_network.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: 'Fires on any connection from an internal host to a command-and-control IP confirmed during hunt HUNT-2026-08-25
+  (91.211.88.14, 45.135.232.71, 193.42.33.20). This per-row static signature complements the behavioral beaconing
+  rule: it catches hosts that contact the C2 infrastructure too few times to establish a measurable cadence — early-stage
+  or low-volume callbacks — which the periodicity rule cannot flag. Update the indicator list as the investigation
+  identifies new C2 IPs. A DNS-domain variant over dns_activity can be added for the fronting domains (ns3.dns-resolver-svc.net,
+  update-cdn.example.bad, c2.example.bad).'
+mitre:
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1071
+  technique: Application Layer Protocol
+  sub_technique_id: T1071.001
+  sub_technique: Web Protocols
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1573
+  technique: Encrypted Channel
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: 24h
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Connection to known C2 {dst_ip} from {host}
+  event_time_column: time
+  default_context: false
+  context:
+    src_ip: '{src_ip}'
+    dst_port: '{dst_port}'
+    proc_name: '{proc_name}'
+    user_name: '{user_name}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: connection_to_known_c2_indicator
+  lw.source: sysmon
+  lw.source_table: '{{schema}}.windows_sysmon_network'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'sysmon' AS source,
+             Computer AS host, regexp_extract(m['User'], '([^\\\\]+)$', 1) AS user_name, regexp_extract(coalesce(m['Image'], ''), '([^\\\\/]+)$', 1) AS proc_name,
+             m['SourceIp'] AS src_ip, try_cast(m['SourcePort'] AS INT) AS src_port,
+             m['DestinationIp'] AS dst_ip, try_cast(m['DestinationPort'] AS INT) AS dst_port,
+             lower(m['Protocol']) AS protocol,
+             CASE lower(m['Initiated']) WHEN 'true' THEN 'outbound' WHEN 'false' THEN 'inbound' END AS direction,
+             'NetworkConnect' AS action
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_sysmon_network WHERE EventID = '3')
+      )
+      SELECT time, lw_id, source, host, user_name, proc_name, src_ip, dst_ip, dst_port, protocol
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND dst_ip IN ('91.211.88.14', '45.135.232.71', '193.42.33.20')

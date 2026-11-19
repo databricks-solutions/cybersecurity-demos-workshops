@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: php_cgi_suspicious_child_process__defender
+description: 'Detects PHP-CGI processes spawning suspicious child processes indicative of post-exploitation from
+  CVE-2024-4577. Source: {{schema}}.defender_device_events.'
+severity: Critical
+category: Behavioral
+fidelity: FIDELITY_HIGH
+objective: Detects post-exploitation activity following CVE-2024-4577 exploitation. When an attacker successfully
+  exploits the PHP-CGI argument injection vulnerability, they gain code execution as the PHP process. This rule
+  detects php-cgi or php.exe spawning suspicious child processes such as command shells (cmd.exe, powershell, bash),
+  system reconnaissance tools (whoami, net.exe, wmic), or download utilities (certutil, bitsadmin, curl). CVSS 9.8,
+  CISA KEV listed, known ransomware campaign use.
+mitre:
+- taxonomy: Enterprise
+  tactic: Execution
+  technique_id: T1059
+  technique: Command and Scripting Interpreter
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: PHP-CGI spawned {proc_name} on {host}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+    cve_id: '{cve_id}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: php_cgi_suspicious_child_process
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             DeviceName AS host, CAST(NULL AS STRING) AS host_ip, AccountName AS user_name, AccountDomain AS user_domain,
+             regexp_extract(coalesce(FileName, ''), '([^\\\\/]+)$', 1) AS proc_name,
+             CASE WHEN FolderPath IS NULL OR FolderPath IN ('', '.') THEN FileName ELSE FolderPath END AS proc_path,
+             ProcessCommandLine AS cmd_line, ProcessId AS pid,
+             regexp_extract(coalesce(InitiatingProcessFileName, ''), '([^\\\\/]+)$', 1) AS parent_name, InitiatingProcessFileName AS parent_path,
+             InitiatingProcessCommandLine AS parent_cmd_line, SHA256 AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceProcessEvents'
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256, 'CVE-2024-4577' AS cve_id
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND parent_name RLIKE '(?i)(php-cgi|php\\.exe)'
+        AND proc_name RLIKE '(?i)(cmd\\.exe|powershell|pwsh|certutil|whoami|net\\.exe|net1\\.exe|wmic|bitsadmin|mshta|rundll32|regsvr32|cscript|wscript|curl|wget|^sh$|^bash$|python|perl)'

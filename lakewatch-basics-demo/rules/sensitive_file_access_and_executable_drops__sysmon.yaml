@@ -1,0 +1,63 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: sensitive_file_access_and_executable_drops__sysmon
+description: 'Detects access to sensitive file paths and randomly-named executables dropped in malware persistence
+  locations (AppData\Temp, AppData\Roaming). Related to security case 01a05fcf-9a84-7212-96f1-f3cb67ebbe2b. Source:
+  {{schema}}.windows_sysmon_file.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+objective: 'Identifies two threat patterns: (1) access to files on sensitive network shares or files containing
+  sensitive keywords (password, secret, credential, token, config, financial, strategy, etc.), and (2) creation
+  of randomly-named executables in AppData\Local\Temp or AppData\Roaming, which are classic malware persistence/dropper
+  locations.'
+mitre:
+- taxonomy: Enterprise
+  tactic: Collection
+  technique_id: T1005
+  technique: Data from Local System
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Sensitive file access or executable drop ({detection_type}) on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    action: '{action}'
+    file_name: '{file_name}'
+    file_path: '{file_path}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: sensitive_file_access_and_executable_drops
+  lw.source: sysmon
+  lw.source_table: '{{schema}}.windows_sysmon_file'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'sysmon' AS source,
+             Computer AS host, CAST(NULL AS STRING) AS host_ip,
+             regexp_extract(m['User'], '([^\\\\]+)$', 1) AS user_name, regexp_extract(coalesce(m['Image'], ''), '([^\\\\/]+)$', 1) AS proc_name,
+             CASE EventID WHEN '11' THEN 'Create' WHEN '15' THEN 'Create' WHEN '2' THEN 'Modify' ELSE 'Delete' END AS action,
+             regexp_extract(coalesce(m['TargetFilename'], ''), '([^\\\\/]+)$', 1) AS file_name, m['TargetFilename'] AS file_path,
+             nullif(regexp_extract(m['Hashes'], 'SHA256=([A-Fa-f0-9]{64})', 1), '') AS sha256
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_sysmon_file WHERE EventID IN ('2', '11', '15', '23', '26'))
+      )
+      SELECT time, lw_id, source, coalesce(user_name, 'unknown') AS user_name, action, file_name, file_path, host, host_ip,
+             CASE WHEN file_name RLIKE '(?i)^[a-z0-9]{8}\\.(exe|dll|bat|ps1|vbs|cmd)$'
+                       AND (file_path ILIKE '%AppData%Local%Temp%' OR file_path ILIKE '%AppData%Roaming%')
+                  THEN 'suspicious_executable_drop' ELSE 'sensitive_file_access' END AS detection_type
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND (file_path ILIKE '%sensitive%' OR file_path ILIKE '%confidential%'
+             OR file_name RLIKE '(?i)(password|secret|credential|token|config|backup|financial|strategy|classified|private|pii|ssn)'
+             OR file_name RLIKE '(?i)\\.(key|pem|pfx|p12|crt|cer)$'
+             OR (file_name RLIKE '(?i)^[a-z0-9]{8}\\.(exe|dll|bat|ps1|vbs|cmd)$'
+                 AND (file_path ILIKE '%AppData%Local%Temp%' OR file_path ILIKE '%AppData%Roaming%')))

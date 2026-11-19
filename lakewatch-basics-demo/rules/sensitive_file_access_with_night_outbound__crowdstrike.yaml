@@ -1,0 +1,88 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: sensitive_file_access_with_night_outbound__crowdstrike
+description: 'Correlates sensitive file access with high-volume nighttime outbound network connections from the
+  same host. Identifies potential data exfiltration where a user accesses confidential/restricted files and the
+  same device subsequently initiates numerous outbound connections during off-hours (00:00-05:59) to non-standard
+  ports. Source: {{schema}}.crowdstrike_file, {{schema}}.crowdstrike_network.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Exfiltration
+  technique_id: T1048
+  technique: Exfiltration Over Alternative Protocol
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Sensitive file access and night-time outbound transfer from {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    dst_ip: '{dst_ip}'
+    connection_count: '{connection_count}'
+    sensitive_files_accessed: '{sensitive_files_accessed}'
+    sample_file_paths: '{sample_file_paths}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: sensitive_file_access_with_night_outbound
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_file, {{schema}}.crowdstrike_network'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH file_src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS proc_name,
+             CASE WHEN event_simpleName = 'FileOpenInfo' OR event_simpleName LIKE 'CriticalFileAccessed%' THEN 'Open'
+                  WHEN event_simpleName IN ('FileDeleteInfo', 'ExecutableDeleted') THEN 'Delete'
+                  WHEN event_simpleName IN ('FileRenameInfo', 'NewExecutableRenamed') THEN 'Rename'
+                  WHEN event_simpleName IN ('FileSetMode', 'FileTimestampsModified', 'CriticalFileModified') THEN 'Modify'
+                  ELSE 'Create' END AS action,
+             regexp_extract(coalesce(TargetFileName, ''), '([^\\\\/]+)$', 1) AS file_name, TargetFileName AS file_path, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_file
+      ),
+      net_src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, CAST(NULL AS STRING) AS user_name, CAST(NULL AS STRING) AS proc_name,
+             coalesce(LocalAddressIP4, LocalAddressIP6) AS src_ip, LocalPort AS src_port,
+             coalesce(RemoteAddressIP4, RemoteAddressIP6) AS dst_ip, RemotePort AS dst_port,
+             CASE Protocol WHEN 6 THEN 'tcp' WHEN 17 THEN 'udp' WHEN 1 THEN 'icmp' ELSE CAST(Protocol AS STRING) END AS protocol,
+             CASE ConnectionDirection WHEN 0 THEN 'outbound' WHEN 1 THEN 'inbound' END AS direction,
+             event_simpleName AS action
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_network
+      WHERE event_simpleName IN ('NetworkConnectIP4', 'NetworkConnectIP6', 'NetworkReceiveAcceptIP4', 'NetworkReceiveAcceptIP6')
+      ),
+      sensitive_file_access AS (
+        SELECT user_name, host, file_path, time AS access_time FROM file_src
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 27 HOURS AND time < TIMERANGE_NOW()
+          AND user_name IS NOT NULL
+          AND (file_path RLIKE '(?i)(confidential|secret|sensitive|pii|restricted|classified|internal-only)'
+               OR file_path RLIKE '(?i)\\.(pem|key|pfx|p12|kdbx|csv|xlsx|sql|bak|dump)$')
+          AND action IN ('Open', 'Create')
+      ),
+      nighttime_outbound AS (
+        SELECT host, dst_ip, count(*) AS connection_count, count(DISTINCT dst_port) AS unique_dst_ports,
+               min(time) AS first_connection, max(time) AS last_connection
+        FROM net_src
+        WHERE IN_TIMERANGE(time)
+          AND hour(time) BETWEEN 0 AND 5
+          -- outbound: an external destination (the demo's CrowdStrike direction values are not reliable)
+          AND dst_ip NOT RLIKE '^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.|127\\.|169\\.254\\.)'
+          AND dst_port NOT IN (53, 80, 443)
+        GROUP BY host, dst_ip
+        HAVING count(*) > 50
+      )
+      SELECT fa.user_name, fa.host, nt.dst_ip, nt.connection_count, nt.unique_dst_ports,
+             count(DISTINCT fa.file_path) AS sensitive_files_accessed,
+             array_join(slice(collect_set(fa.file_path), 1, 5), ', ') AS sample_file_paths,
+             min(fa.access_time) AS first_file_access, nt.first_connection, nt.last_connection AS time
+      FROM sensitive_file_access fa
+      JOIN nighttime_outbound nt ON lower(fa.host) = lower(nt.host)
+      GROUP BY fa.user_name, fa.host, nt.dst_ip, nt.connection_count, nt.unique_dst_ports, nt.first_connection, nt.last_connection

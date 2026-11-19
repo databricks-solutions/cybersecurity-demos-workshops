@@ -1,0 +1,67 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: dns_c2_beaconing__crowdstrike
+description: 'Detects hosts making periodic DNS queries to the same domain with machine-like regularity, indicating
+  potential DNS-based C2 Source: {{schema}}.crowdstrike_dns.'
+severity: High
+category: Statistical
+fidelity: FIDELITY_INVESTIGATIVE
+mitre:
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1071
+  technique: Application Layer Protocol
+  sub_technique_id: T1071.004
+  sub_technique: DNS
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: DNS beaconing from {client} to {domain}
+  event_time_column: time
+  default_context: false
+  context:
+    host: '{host}'
+    queries: '{queries}'
+    gap_avg: '{gap_avg}'
+    jitter_pct: '{jitter_pct}'
+    unique_sources: '{unique_sources}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: dns_c2_beaconing
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_dns'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS src_ip, coalesce(aip, ComputerName) AS client,
+             CAST(NULL AS STRING) AS proc_name, lower(DomainName) AS query, IP4Records AS answers
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_dns
+      WHERE event_simpleName IN ('DnsRequest', 'SuspiciousDnsRequest', 'DnsRequestResult')
+      ),
+      dns AS (
+        SELECT client, host, query AS domain, time FROM src
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 7 DAYS AND time < TIMERANGE_NOW()
+          AND client IS NOT NULL AND query IS NOT NULL AND query NOT IN ('', 'localhost')
+      ),
+      gaps AS (
+        SELECT *, timestampdiff(SECOND, LAG(time) OVER (PARTITION BY client, domain ORDER BY time), time) AS gap_s FROM dns
+      ),
+      beacon_stats AS (
+        SELECT client, any_value(host) AS host, domain, count(*) AS queries, round(avg(gap_s), 1) AS gap_avg,
+               round(stddev(gap_s), 1) AS gap_stddev, round(stddev(gap_s) / nullif(avg(gap_s), 0) * 100, 1) AS jitter_pct,
+               min(time) AS first_seen, max(time) AS time
+        FROM gaps WHERE gap_s IS NOT NULL AND gap_s > 0 AND gap_s <= 86400
+        GROUP BY client, domain
+        HAVING count(*) >= 20 AND stddev(gap_s) / nullif(avg(gap_s), 0) < 0.3
+      ),
+      domain_rarity AS (SELECT domain, count(DISTINCT client) AS unique_sources FROM dns GROUP BY domain)
+      SELECT b.client, b.host, b.domain, b.queries, b.gap_avg, b.gap_stddev, b.jitter_pct, d.unique_sources, b.first_seen, b.time
+      FROM beacon_stats b JOIN domain_rarity d ON b.domain = d.domain
+      WHERE d.unique_sources <= 3

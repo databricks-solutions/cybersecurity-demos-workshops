@@ -1,0 +1,220 @@
+description: Device inventory snapshots (DeviceInfo) from Microsoft Defender XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-DeviceInfo
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: DeviceId
+  type: STRING
+  path: properties.DeviceId
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: ReportId
+  type: BIGINT
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: PublicIP
+  type: STRING
+  path: properties.PublicIP
+  observables:
+  - ip
+  comment: Public IP address used by the onboarded device
+- name: OSPlatform
+  type: STRING
+  path: properties.OSPlatform
+  comment: Operating system platform of the device
+- name: OSVersion
+  type: STRING
+  path: properties.OSVersion
+  comment: Operating system version
+- name: OSBuild
+  type: STRING
+  path: properties.OSBuild
+  comment: Build version of the operating system
+- name: OSArchitecture
+  type: STRING
+  path: properties.OSArchitecture
+  comment: Architecture of the operating system
+- name: OSDistribution
+  type: STRING
+  path: properties.OSDistribution
+  comment: OS distribution such as Ubuntu or RedHat
+- name: OSVersionInfo
+  type: STRING
+  path: properties.OSVersionInfo
+  comment: Additional OS version info (e.g., codename)
+- name: IsAzureADJoined
+  type: BOOLEAN
+  path: properties.IsAzureADJoined
+  comment: Whether the device is joined to Microsoft Entra ID
+- name: AadDeviceId
+  type: STRING
+  path: properties.AadDeviceId
+  comment: Unique identifier for the device in Microsoft Entra ID
+- name: JoinType
+  type: STRING
+  path: properties.JoinType
+  comment: Microsoft Entra ID join type
+- name: DeviceCategory
+  type: STRING
+  path: properties.DeviceCategory
+  comment: Classification of the device (Endpoint, IoT, etc.)
+- name: DeviceType
+  type: STRING
+  path: properties.DeviceType
+  comment: Type of device (e.g., workstation, server)
+- name: DeviceSubtype
+  type: STRING
+  path: properties.DeviceSubtype
+  comment: Additional modifier such as tablet or smartphone
+- name: Vendor
+  type: STRING
+  path: properties.Vendor
+  comment: Device vendor or manufacturer
+- name: Model
+  type: STRING
+  path: properties.Model
+  comment: Model name or number of the device
+- name: ClientVersion
+  type: STRING
+  path: properties.ClientVersion
+  comment: Version of the endpoint agent or sensor running on the device
+- name: OnboardingStatus
+  type: STRING
+  path: properties.OnboardingStatus
+  comment: Onboarding status to Microsoft Defender for Endpoint
+- name: SensorHealthState
+  type: STRING
+  path: properties.SensorHealthState
+  comment: Health of the device’s EDR sensor
+- name: ExposureLevel
+  type: STRING
+  path: properties.ExposureLevel
+  comment: Vulnerability exposure level (Low, Medium, High)
+- name: IsInternetFacing
+  type: BOOLEAN
+  path: properties.IsInternetFacing
+  comment: Whether the device is internet-facing
+- name: IsExcluded
+  type: BOOLEAN
+  path: properties.IsExcluded
+  comment: Whether the device is excluded from vulnerability management
+- name: MachineGroup
+  type: STRING
+  path: properties.MachineGroup
+  comment: Machine group used for role-based access control
+- name: AssetValue
+  type: STRING
+  path: properties.AssetValue
+  comment: Business value assigned to the device (Low, Normal, High)
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

@@ -1,0 +1,249 @@
+description: Email delivery, attachment, URL and post-delivery events from Microsoft Defender XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-EmailEvents
+    - AdvancedHunting-EmailAttachmentInfo
+    - AdvancedHunting-EmailUrlInfo
+    - AdvancedHunting-EmailPostDeliveryEvents
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: NetworkMessageId
+  type: STRING
+  path: properties.NetworkMessageId
+  comment: Unique identifier for the email across Microsoft 365 Defender
+- name: ReportId
+  type: STRING
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: EmailDirection
+  type: STRING
+  path: properties.EmailDirection
+  comment: Direction of the email (Inbound, Outbound, Intra-org)
+- name: DeliveryAction
+  type: STRING
+  path: properties.DeliveryAction
+  comment: Final delivery result for the email
+- name: RecipientEmailAddress
+  type: STRING
+  path: properties.RecipientEmailAddress
+  observables:
+  - email
+  comment: Email address of the user who clicked the URL
+- name: Subject
+  type: STRING
+  path: properties.Subject
+  comment: Subject of the email
+- name: SenderIPv4
+  type: STRING
+  path: properties.SenderIPv4
+  observables:
+  - ip
+  comment: IPv4 address of the last detected mail server that relayed the message
+- name: SenderIPv6
+  type: STRING
+  path: properties.SenderIPv6
+  observables:
+  - ip
+  comment: IPv6 address of the last detected mail server that relayed the message
+- name: SenderFromDomain
+  type: STRING
+  path: properties.SenderFromDomain
+  observables:
+  - domain
+  comment: Domain from the sender’s "From" address
+- name: SenderFromAddress
+  type: STRING
+  path: properties.SenderFromAddress
+  observables:
+  - email
+  comment: Email address from the "From" field of the email
+- name: SenderDisplayName
+  type: STRING
+  path: properties.SenderDisplayName
+  comment: Display name of the sender
+- name: SenderMailFromAddress
+  type: STRING
+  path: properties.SenderMailFromAddress
+  observables:
+  - email
+  comment: SMTP MAIL FROM address of the sender
+- name: SenderMailFromDomain
+  type: STRING
+  path: properties.SenderMailFromDomain
+  observables:
+  - domain
+  comment: Domain from the SMTP MAIL FROM command
+- name: InternetMessageId
+  type: STRING
+  path: properties.InternetMessageId
+  comment: Unique message identifier from the Message-ID header
+- name: DeliveryLocation
+  type: STRING
+  path: properties.DeliveryLocation
+  comment: Location where the email was delivered (e.g., Inbox, Junk, Quarantine)
+- name: ThreatTypes
+  type: STRING
+  path: properties.ThreatTypes
+  comment: Detected threats associated with the URL (semicolon-delimited if multiple)
+- name: ThreatNames
+  type: STRING
+  path: properties.ThreatNames
+  comment: Detection name for malware or other threats found
+- name: DetectionMethods
+  type: STRING
+  path: properties.DetectionMethods
+  comment: Methods used to detect malware, phishing, or other threats found in the email
+- name: AuthenticationDetails
+  type: VARIANT
+  path: properties.AuthenticationDetails
+  comment: List of pass or fail verdicts by email authentication protocols like DMARC, DKIM, SPF or a combination
+    of multiple authentication types (CompAuth)
+- name: EmailLanguage
+  type: STRING
+  path: properties.EmailLanguage
+  comment: Detected language of the email content
+- name: AttachmentCount
+  type: INT
+  path: properties.AttachmentCount
+  comment: Number of attachments in the email
+- name: UrlCount
+  type: INT
+  path: properties.UrlCount
+  comment: Number of embedded URLs in the email
+- name: Url
+  type: STRING
+  path: properties.Url
+  observables:
+  - url
+  comment: The full URL clicked by the user
+- name: UrlDomain
+  type: STRING
+  path: properties.UrlDomain
+  observables:
+  - domain
+  comment: Domain extracted from the clicked URL
+- name: UrlLocation
+  type: STRING
+  path: properties.UrlLocation
+- name: OrgLevelAction
+  type: STRING
+  path: properties.OrgLevelAction
+  comment: Organization-wide action (e.g., ZAP move to junk/quarantine)
+- name: OrgLevelPolicy
+  type: STRING
+  path: properties.OrgLevelPolicy
+  comment: Organizational policy that triggered the action taken on the email
+- name: UserLevelAction
+  type: STRING
+  path: properties.UserLevelAction
+  comment: Action taken on the email in response to matches to a mailbox policy defined by the recipient
+- name: UserLevelPolicy
+  type: STRING
+  path: properties.UserLevelPolicy
+  comment: End-user mailbox policy that triggered the action taken on the email
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

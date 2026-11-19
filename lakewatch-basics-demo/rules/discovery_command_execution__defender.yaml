@@ -1,0 +1,72 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: discovery_command_execution__defender
+description: 'Detects discovery/recon commands (whoami, net, ipconfig, systeminfo, etc.) whether launched directly
+  or via cmd.exe/PowerShell wrappers. Source: {{schema}}.defender_device_events.'
+severity: Medium
+category: Behavioral
+fidelity: FIDELITY_INVESTIGATIVE
+objective: 'Detect a burst of host and account discovery commands (whoami, ipconfig, systeminfo, net user/group,
+  nltest, tasklist, ...) by one user on one host: at least 3 different commands in one 30-minute bucket. A single
+  command is normal admin work; several in a short time is typical for post-compromise reconnaissance (T1033, T1082,
+  T1016). Counting distinct commands per host and user keeps the noise low.'
+mitre:
+- taxonomy: Enterprise
+  tactic: Discovery
+  technique_id: T1033
+  technique: System Owner/User Discovery
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Discovery commands on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    commands: '{commands}'
+    distinct_commands: '{distinct_commands}'
+    events: '{events}'
+    time_bucket: '{time_bucket}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: discovery_command_execution
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             DeviceName AS host, CAST(NULL AS STRING) AS host_ip, AccountName AS user_name, AccountDomain AS user_domain,
+             regexp_extract(coalesce(FileName, ''), '([^\\\\/]+)$', 1) AS proc_name,
+             CASE WHEN FolderPath IS NULL OR FolderPath IN ('', '.') THEN FileName ELSE FolderPath END AS proc_path,
+             ProcessCommandLine AS cmd_line, ProcessId AS pid,
+             regexp_extract(coalesce(InitiatingProcessFileName, ''), '([^\\\\/]+)$', 1) AS parent_name, InitiatingProcessFileName AS parent_path,
+             InitiatingProcessCommandLine AS parent_cmd_line, SHA256 AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceProcessEvents'
+      ),
+      in_window AS (
+        -- IN_TIMERANGE must not be inside a FROM (...) subquery: the time-range rewrite skips FROM, so it
+        -- would match every row. A CTE is rewritten.
+        SELECT * FROM src WHERE IN_TIMERANGE(time)
+      ),
+      commands AS (
+        SELECT *, coalesce(
+              nullif(regexp_extract(lower(proc_name), '^(whoami|ipconfig|systeminfo|net1?|nltest|hostname|tasklist|nslookup|arp|route|netstat|qprocess|quser|gpresult)(\\.exe)?$', 1), ''),
+              nullif(regexp_extract(lower(cmd_line), '\\b(whoami|ipconfig|systeminfo|nltest|tasklist|nslookup|netstat|gpresult|quser|qprocess|net1? +(user|group|view|localgroup))\\b', 1), '')
+            ) AS discovery_cmd
+        FROM in_window
+      )
+      SELECT host, user_name, window(time, '30 minutes').start AS time_bucket, any_value(source) AS source, min(time) AS time,
+             count(DISTINCT discovery_cmd) AS distinct_commands, array_join(collect_set(discovery_cmd), ', ') AS commands,
+             count(*) AS events
+      FROM commands
+      WHERE discovery_cmd IS NOT NULL
+      GROUP BY host, user_name, window(time, '30 minutes')
+      HAVING count(DISTINCT discovery_cmd) >= 3

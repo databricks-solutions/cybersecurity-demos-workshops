@@ -1,0 +1,61 @@
+# Lakewatch datasources of the demo. One datasource per raw directory of the volume; the parsers
+# are in datasource order (first match wins). A parser name is a custom parser in the demo schema;
+# `builtin:<name>` is a built-in parser. Each parser writes the table of its own name, or the name
+# in `tables`. The CLI adds the catalog, schema, volume path, warehouse and schedule.
+
+datasources:
+  demo_defender_xdr:
+    dir: raw_defender_xdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [defender_device_events, defender_device_info, defender_device_network_info,
+              defender_device_file_certificate_info, defender_identity_events,
+              defender_alert_events, defender_email_events, defender_url_events,
+              defender_other_events, defender_tvm_software_vulnerabilities,
+              defender_tvm_secure_config_assessment, defender_tvm_secure_config_kb,
+              defender_tvm_software_inventory, defender_tvm_other]
+
+  demo_crowdstrike_fdr:
+    dir: raw_crowdstrike_fdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [crowdstrike_detection, crowdstrike_process, crowdstrike_network, crowdstrike_dns,
+              crowdstrike_http, crowdstrike_file, crowdstrike_auth, crowdstrike_account_change,
+              crowdstrike_group_management, crowdstrike_scheduled_task, crowdstrike_script,
+              crowdstrike_email, crowdstrike_ssh, crowdstrike_config_change,
+              crowdstrike_other]
+
+  demo_azure_entra:
+    dir: raw_azure_entra
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: ["builtin:azure_signin", "builtin:azure_audit", "builtin:azure_monitor_activity"]
+    tables: {"builtin:azure_signin": azure_signin, "builtin:azure_audit": azure_audit,
+             "builtin:azure_monitor_activity": azure_entra_other}
+
+  demo_azure_activity:
+    dir: raw_azure_activity
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [azure_activity_administrative, azure_activity_security,
+              "builtin:azure_monitor_activity"]
+    tables: {"builtin:azure_monitor_activity": azure_activity_other}
+
+  demo_windows_events:
+    dir: raw_windows_events_xml
+    format: AUTOLOADER_FORMAT_XML
+    format_options: {rowTag: Event}
+    parsers: [windows_security_authentication, windows_security_account_change,
+              windows_security_group_management, windows_security_user_access,
+              windows_security_process, windows_security_network, windows_security_other,
+              windows_sysmon_process, windows_sysmon_network, windows_sysmon_dns,
+              windows_sysmon_file, windows_sysmon_registry, windows_sysmon_other,
+              windows_powershell_script, windows_defender_detection, windows_taskscheduler,
+              windows_ntlm_authentication, windows_smbserver_detection, windows_system,
+              windows_application, windows_event_other]
+
+  demo_trivy:
+    dir: raw_trivy
+    format: AUTOLOADER_FORMAT_JSON
+    parsers: [trivy_report]
+
+  demo_zeek_dhcp:
+    dir: raw_zeek_dhcp
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [zeek_dhcp]

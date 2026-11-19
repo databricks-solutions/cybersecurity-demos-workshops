@@ -1,0 +1,50 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: cve_detection_on_high_value_resources__azure
+description: 'Detects CVEs extracted from Defender for Cloud detection findings with High or Critical severity,
+  paired with the affected Azure resource. Source: {{schema}}.azure_activity_security.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Initial Access
+  technique_id: T1190
+  technique: Exploit Public-Facing Application
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: '{cve_id} detection on {resource_name}'
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    severity: '{severity}'
+    finding_title: '{finding_title}'
+    resource_uid: '{resource_uid}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: cve_detection_on_high_value_resources
+  lw.source: azure
+  lw.source_table: '{{schema}}.azure_activity_security'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'azure' AS source,
+             coalesce(alertDisplayName, alertName, message, alertType) AS title, severity,
+             regexp_extract(entity, '([^/]+)$', 1) AS resource_name, entity AS resource_uid,
+             nullif(regexp_extract(coalesce(message, alertDisplayName, ''), '(CVE-\\d{4}-\\d+)', 1), '') AS cve_id,
+             alertType AS detail
+      FROM `{{catalog}}`.`{{schema}}`.azure_activity_security
+      )
+      SELECT time, lw_id, source, cve_id, resource_name, resource_uid, severity, title AS finding_title, detail
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND cve_id IS NOT NULL
+        AND severity IN ('High', 'Critical')

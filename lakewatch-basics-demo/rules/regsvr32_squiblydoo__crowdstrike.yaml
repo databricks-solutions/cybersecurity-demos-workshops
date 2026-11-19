@@ -1,0 +1,60 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: regsvr32_squiblydoo__crowdstrike
+description: 'Detects regsvr32.exe loading scrobj.dll (Script Component Runtime) for COM scriptlet proxy execution,
+  a classic application whitelisting bypass technique. Source: {{schema}}.crowdstrike_process.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_MEDIUM
+objective: Identifies the Squiblydoo technique where regsvr32.exe is abused to load scrobj.dll, enabling execution
+  of remote COM scriptlets. This bypasses application whitelisting and is commonly used in targeted attacks against
+  government and enterprise networks.
+mitre:
+- taxonomy: Enterprise
+  tactic: Defense Evasion
+  technique_id: T1218
+  technique: System Binary Proxy Execution
+  sub_technique_id: T1218.010
+  sub_technique: Regsvr32
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Regsvr32 scrobj.dll (Squiblydoo) on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: regsvr32_squiblydoo
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_process'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS user_domain,
+             regexp_extract(coalesce(ImageFileName, ''), '([^\\\\/]+)$', 1) AS proc_name, ImageFileName AS proc_path, CommandLine AS cmd_line,
+             RawProcessId AS pid,
+             regexp_extract(coalesce(ParentBaseFileName, ''), '([^\\\\/]+)$', 1) AS parent_name, ParentBaseFileName AS parent_path,
+             ParentCommandLine AS parent_cmd_line, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_process
+      WHERE event_simpleName IN ('ProcessRollup2', 'SyntheticProcessRollup2')
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND lower(proc_name) = 'regsvr32.exe'
+        AND cmd_line ILIKE '%scrobj.dll%'

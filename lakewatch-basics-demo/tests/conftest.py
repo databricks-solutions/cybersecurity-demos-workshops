@@ -1,4 +1,4 @@
-"""A fake Lakewatch REST api that keeps parsers, versions, datasources and rules in memory."""
+"""A fake Lakewatch v2 REST api that keeps parsers, versions, datasources and rules in memory."""
 import itertools
 
 import pytest
@@ -16,6 +16,7 @@ class FakeApi:
     def __init__(self):
         self.calls, self.sql_calls = [], []
         self.parsers, self.versions, self.datasources, self.rules = {}, {}, {}, {}
+        self.folders = set()   # (catalog, schema) registered as Lakewatch folders
         self.builtins = dict(BUILTINS)
         self.schemas = {"cat.__lakewatch"}
         self.volumes = {"cat.s.raw"}
@@ -56,6 +57,12 @@ class FakeApi:
             if wid not in self.warehouses:
                 raise NotFound(wid)
             return self.warehouses[wid]
+        if (method, path) == ("GET", f"{BASE}/folders"):
+            return {"folders": [{"catalog_name": c, "schema_name": s} for c, s in sorted(self.folders)
+                                if c == query["catalog_name"]]}
+        if (method, path) == ("POST", f"{BASE}/folders"):
+            self.folders.add((body["catalog_name"], body["schema_name"]))
+            return {**body}
         if (method, path) == ("GET", f"{BASE}/parsers"):
             return {"parsers": list(self.parsers.values())}
         if (method, path) == ("POST", f"{BASE}/parsers"):

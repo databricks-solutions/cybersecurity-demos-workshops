@@ -1,4 +1,4 @@
-"""Small Lakewatch REST client: parsers, datasources, ingestion-job wait.
+"""Small Lakewatch v2 REST client: parsers, datasources, ingestion-job wait.
 
 Copied from identity-graph-demo/src/igdemo/lakewatch.py (each demo package is standalone).
 Changes: ensure_datasource takes the Auto Loader settings and the schedule of datasources.yaml
@@ -49,6 +49,22 @@ class Lakewatch:
     def _find(self, kind: str, key: str, name: str) -> dict | None:
         return next((i for i in self._list(kind)
                      if i.get(key) == name and i.get("schema_name") == self.schema), None)
+
+    def ensure_folder(self) -> str:
+        """Register the schema as a Lakewatch folder (parsers, datasources and rules need it).
+
+        The UC schema must exist; there is no delete call. Returns "exists" or "created"."""
+        token = None
+        while True:
+            query = {"catalog_name": self.catalog, **({"page_token": token} if token else {})}
+            page = self.api.do("GET", f"{BASE}/folders", query=query) or {}
+            if any(f.get("schema_name") == self.schema for f in page.get("folders", [])):
+                return "exists"
+            token = page.get("next_page_token")
+            if not token:
+                break
+        self.api.do("POST", f"{BASE}/folders", body={"catalog_name": self.catalog, "schema_name": self.schema})
+        return "created"
 
     def ensure_parser(self, name: str, spec_text: str, summary: str) -> tuple[str, str, int]:
         tag = self.spec_tag(spec_text)

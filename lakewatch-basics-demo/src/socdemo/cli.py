@@ -25,7 +25,7 @@ HISTORY_DAYS = 10   # the history_days default of databricks.yml
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="socdemo", description="Lakewatch SOC demo")
+    parser = argparse.ArgumentParser(prog="socdemo", description="Lakewatch v2 SOC demo")
     parser.add_argument("--profile", default=None, help="Databricks CLI profile")
     parser.add_argument("--catalog", required=True, help="Catalog onboarded to Lakewatch")
     parser.add_argument("--schema", default="soc_demo")
@@ -65,6 +65,8 @@ def execute(args, api) -> int:
         print("check: OK" if not problems else f"check: {len(problems)} problem(s)")
         if problems or args.command == "check":
             return 1 if problems else 0
+    if args.command in ("parsers", "datasources", "rules", "deploy"):
+        print(f"lakewatch folder {cfg.catalog}.{cfg.schema}: {lw.ensure_folder()}")   # before the first asset
     if args.command in ("helpers", "deploy"):
         deploy.deploy_helpers(api, cfg, args.warehouse_id)
     if args.command == "parsers":

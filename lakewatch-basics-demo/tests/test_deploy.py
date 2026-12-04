@@ -190,3 +190,16 @@ def test_source_volume_failure_does_not_stop_views(api, capsys):
     api.sql = sql
     deploy.deploy_views(api, DemoConfig("cat", "s"), "wh")   # no exception: the dashboard is optional
     assert "source_volume: not created (pipelines are not enabled)" in capsys.readouterr().out
+
+
+def test_ensure_folder_creates_missing(api):
+    from socdemo.lakewatch import Lakewatch
+    assert Lakewatch(api, "cat", "s").ensure_folder() == "created"
+    assert [c[3] for c in api.posts("/api/2.0/lakewatch/folders")] == [{"catalog_name": "cat", "schema_name": "s"}]
+
+
+def test_ensure_folder_skips_present(api):
+    from socdemo.lakewatch import Lakewatch
+    api.folders.add(("cat", "s"))
+    assert Lakewatch(api, "cat", "s").ensure_folder() == "exists"
+    assert api.posts("/api/2.0/lakewatch/folders") == []

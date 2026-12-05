@@ -80,7 +80,7 @@ uv sync --extra dev
 
 # 1. Everything, from an empty schema: bundle deploy, seed run, helper functions, parsers,
 #    datasources, first ingestion, rules (each with its backfill), views, Genie space and dashboard,
-#    steps that can overlap run at the same time (`socdemo/fast.py`). About 7 minutes.
+#    steps that can overlap run at the same time (`socdemo/fast.py`). 7 to 10 minutes.
 #    Add --directory-listing (before `up`) where the volume's storage has no file events.
 uv run socdemo --profile <profile> --catalog <catalog> up --warehouse-id <warehouse-id> --bundle-target demo
 
@@ -91,7 +91,7 @@ uv run socdemo --profile <profile> --catalog <catalog> status --warehouse-id <wa
 `up` refuses a schema that has the demo's datasources, or a raw volume with files of an earlier seed
 (the rows would be there twice): run `socdemo teardown` and `databricks bundle destroy` first, or
 `socdemo deploy` to update a deployed demo. With the defaults (100,000 events per day and source),
-`up` takes about 7 minutes. How it is fast:
+`up` takes 7 to 10 minutes. How it is fast:
 
 - The seed run is one job task per source and shard (`resources/generator.job.yml`). The shards
   write the same files as one task (each chunk of 50,000 events has its own seeded RNG). The JSON

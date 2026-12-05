@@ -340,11 +340,11 @@ wheels = [
 
 [[package]]
 name = "databricks-bundles"
-version = "1.24.0"
+version = "1.29.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f3/07/2ed4088316d8adbd1927a555dd10332e27bfbde71450ba297572a38ef47d/databricks_bundles-1.24.0.tar.gz", hash = "sha256:e4448276ad548ff26fa2649462789c2c8abf20b349648e4ee787f8820dd4d999", size = 282366, upload-time = "2026-11-04T14:49:16.938Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/23/00/0d842e64c17dd84c285213ca59371f5bd63d3e6bcd048e1cae274ece4cfb/databricks_bundles-1.29.0.tar.gz", hash = "sha256:d44f3d4ffc53ec1899de2dac59f6b002f7fb2e7c3715516ec12c48252e848e41", size = 340510, upload-time = "2026-12-02T12:57:06.632Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3c/bc/4bffd22ffeed65c876add0b69ded82b9d64441ebe9476f1f4d2c3fa96cbe/databricks_bundles-1.24.0-py3-none-any.whl", hash = "sha256:bf7f14a67867f654922a7f2cdf9b33c5c317dc85d4f9825f1836b6e2312fb665", size = 723695, upload-time = "2026-11-04T14:49:15.177Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/09/79afc36fefacced2f9c4365a1fd2815df4256ab17e8bb7044a66e955a68b/databricks_bundles-1.29.0-py3-none-any.whl", hash = "sha256:fd8f4b85bbd036c7f75e1d41c5bc27df0b52ec78d353c7fa9068f46b5b4f4125", size = 818510, upload-time = "2026-12-02T12:57:05.242Z" },
 ]
 
 [[package]]
@@ -393,6 +393,32 @@ sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
 ]
+
+[[package]]
+name = "lakewatch-basics-demo"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "databricks-sdk" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "databricks-bundles" },
+    { name = "pydabs-genie-agent-retarget" },
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "databricks-bundles", marker = "extra == 'dev'", specifier = "==1.29.0" },
+    { name = "databricks-sdk", specifier = ">=0.162" },
+    { name = "pydabs-genie-agent-retarget", marker = "extra == 'dev'", specifier = "==0.2.0" },
+    { name = "pytest", marker = "extra == 'dev'" },
+    { name = "pyyaml" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "packaging"
@@ -563,32 +589,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179a
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
 ]
-
-[[package]]
-name = "lakewatch-basics-demo"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "databricks-sdk" },
-    { name = "pyyaml" },
-]
-
-[package.optional-dependencies]
-dev = [
-    { name = "databricks-bundles" },
-    { name = "pydabs-genie-agent-retarget" },
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "databricks-bundles", marker = "extra == 'dev'", specifier = "==1.24.0" },
-    { name = "databricks-sdk", specifier = ">=0.162" },
-    { name = "pydabs-genie-agent-retarget", marker = "extra == 'dev'", specifier = "==0.2.0" },
-    { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pyyaml" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "urllib3"

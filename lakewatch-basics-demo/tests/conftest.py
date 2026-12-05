@@ -1,4 +1,4 @@
-"""A fake Lakewatch v2 REST api that keeps parsers, versions, datasources and rules in memory."""
+"""A fake Lakewatch REST api that keeps parsers, versions, datasources and rules in memory."""
 import itertools
 
 import pytest

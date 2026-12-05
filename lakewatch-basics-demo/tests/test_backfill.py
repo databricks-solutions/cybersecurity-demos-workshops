@@ -109,9 +109,10 @@ def test_wait_since_is_after_each_patch(api, monkeypatch):
 
     api.do = record
     rules.backfill(api, CFG, "wh", "0 30 18 * * ?", wait=lambda api_, job, since: waited.append(since))
-    # The waits come in the order of the PATCHes; each one only accepts runs after its own PATCH.
+    # The waits come in the order of the PATCHes; each one accepts the runs from right before its own PATCH
+    # (a run that Lakewatch starts during the PATCH counts), not the runs of before.
     assert waited and len(waited) == len(patched_at)
-    assert all(since >= at for since, at in zip(waited, patched_at.values()))
+    assert all(since <= at for since, at in zip(waited, patched_at.values()))
 
 
 def test_teardown_keeps_other_parsers_in_the_schema(api):

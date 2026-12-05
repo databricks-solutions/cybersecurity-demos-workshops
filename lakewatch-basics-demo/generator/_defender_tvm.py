@@ -60,6 +60,7 @@ def preflight() -> None:
         load_checked_fixture()
 
 
+@_utils.parallel_writes()
 def generate(mode: str, t0: datetime, cast, seed: int, fixture: dict | None = None) -> list[str]:
     fixture = fixture if fixture is not None else load_checked_fixture()
     installs, findings = inv.build(cast, fixture, seed)
@@ -71,7 +72,7 @@ def generate(mode: str, t0: datetime, cast, seed: int, fixture: dict | None = No
         rows = [make_row(f, installs, fixture) for f in inv.present(tvm_findings, day)]
         rows.sort(key=lambda r: (r["DeviceName"], r["SoftwareName"], r["CveId"]))
         date_str = inv.day_time(t0, day).strftime("%Y-%m-%d")
-        path = str(out_root / date_str /
+        path = str(out_root / config.DEFENDER_TVM_FOLDER / date_str /
                    f"insights-logs-advancedhunting-devicetvmsoftwarevulnerabilities-"
                    f"{seed:06d}-{run_id}-00000.json")
         _utils.write_jsonl(rows, path)

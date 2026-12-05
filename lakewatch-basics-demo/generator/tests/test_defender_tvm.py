@@ -47,7 +47,8 @@ def test_files_go_to_defender_dir_with_tvm_name(tmp_path, monkeypatch, small_fix
     assert len(paths) == inv.n_days()
     for p in paths:
         p = Path(p)
-        assert p.parent.parent == tmp_path / config.SOURCE_DIRS["defender_xdr"]
+        # the TVM folder of the Defender XDR directory (its own datasource, demo_defender_tvm)
+        assert p.parent.parent == tmp_path / config.SOURCE_DIRS["defender_xdr"] / config.DEFENDER_TVM_FOLDER
         assert p.name.startswith("insights-logs-advancedhunting-devicetvmsoftwarevulnerabilities-001337-")
         assert p.name.endswith("-00000.json")
     assert Path(paths[-1]).parent.name == "2026-10-06"

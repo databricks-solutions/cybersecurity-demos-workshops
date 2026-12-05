@@ -49,6 +49,43 @@ EVENTS_PER_DAY_TARGET = 500_000
 # typical driver heap limits and avoids OOM on large seed runs.
 GEN_CHUNK_SIZE = 50_000
 
+# ─── Fan-out ───────────────────────────────────────────────────────────────
+# The generator job runs one task per source and shard (resources/generator.job.yml). A task writes the
+# background chunks i with i % SHARDS == SHARD; shard 0 also writes the scripted incidents and the sources
+# without chunks. gen_all.py sets both from its widgets; 0 of 1 = everything.
+SHARD = 0
+SHARDS = 1
+
+# Windows events: one folder per group of parsers under raw_windows_events_xml/, each its own Lakewatch
+# datasource (datasources.yaml), so the groups ingest in parallel. An event goes to the group whose parser
+# would claim it first in the parser order of the source: every Security-channel or
+# Security-Auditing event to "security", then every Sysmon event to "sysmon", then the rest to "other"
+# (tests/test_source_folders.py checks this against the parser claims).
+WINDOWS_SECURITY_PROVIDER = "Microsoft-Windows-Security-Auditing"
+WINDOWS_SYSMON_PROVIDER = "Microsoft-Windows-Sysmon"
+
+# The same for CrowdStrike (by event_simpleName) and Defender XDR (by category; the TVM rows have none):
+# the folder of the parser that claims the event first in the parser order of the source. A value
+# that is not listed goes to the folder of the catch-all parser (crowdstrike_other, defender_other_events).
+# tests/test_source_folders.py checks every value the generators write against the parser claims.
+CROWDSTRIKE_FOLDERS = {
+    "ProcessRollup2": "process", "SyntheticProcessRollup2": "process", "EndOfProcess": "process",
+    "NetworkConnectIP4": "network",
+    "DnsRequest": "dns", "SuspiciousDnsRequest": "dns",
+}
+CROWDSTRIKE_DEFAULT_FOLDER = "other"
+DEFENDER_FOLDERS = {
+    "AdvancedHunting-DeviceProcessEvents": "device", "AdvancedHunting-DeviceNetworkEvents": "device",
+    "AdvancedHunting-DeviceLogonEvents": "device", "AdvancedHunting-DeviceFileEvents": "device",
+    "AdvancedHunting-EmailEvents": "email", "AdvancedHunting-EmailUrlInfo": "email",
+}
+DEFENDER_DEFAULT_FOLDER = "alert"
+DEFENDER_TVM_FOLDER = "tvm"
+
+# gzip the raw files (_utils.write_file). gen_all.py turns it on for the job (widget `compress`); off here,
+# so the tests read plain files.
+COMPRESS_RAW = False
+
 # ─── Driver-side parallelism ───────────────────────────────────────────────
 # Number of worker processes for background-chunk generation. None = auto
 # (uses os.cpu_count() capped by the actual number of chunks). 1 disables

@@ -5,8 +5,11 @@ randomness helpers, and small data-shape conveniences.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import random
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -66,6 +69,22 @@ def run_id(t0: datetime) -> str:
     return t0.strftime("%Y%m%dT%H%M%SZ")
 
 
+# ─── Fan-out: one job task per source and shard ───────────────────────────
+
+def first_shard() -> bool:
+    """True in the task that writes a source's scripted incidents and its files without chunks."""
+    import config
+    return config.SHARD == 0
+
+
+def shard_of(specs: Sequence) -> list:
+    """The background chunk specs of this task: every config.SHARDS-th, from config.SHARD. A chunk's events
+    depend only on its spec (its RNG is seeded by the chunk index), so the files are the same whatever the
+    number of shards."""
+    import config
+    return [spec for i, spec in enumerate(specs) if i % config.SHARDS == config.SHARD]
+
+
 # ─── Randomness helpers ────────────────────────────────────────────────────
 
 def make_rng(seed: int) -> random.Random:
@@ -91,24 +110,65 @@ def uuid_hex(rng: random.Random) -> str:
 
 # ─── File writers (uncompressed; gzip is non-splittable for Spark) ─────────
 
-def write_jsonl(events: Iterable[dict[str, Any]], path: str) -> None:
-    """Write events as JSON Lines (one record per line, UTF-8, no compression)."""
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for ev in events:
-            f.write(json.dumps(ev, separators=(",", ":")))
-            f.write("\n")
+_PENDING: list | None = None   # the writes of the open parallel_writes(), or None
+_POOL: ThreadPoolExecutor | None = None
 
 
-def write_xml(elements: Iterable[ET.Element], path: str) -> None:
-    """Write Event elements wrapped in <Events> root as XML (uncompressed)."""
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def parallel_writes(workers: int = 16):
+    """Inside (also as a decorator), write_file only queues the file; the files are written by `workers`
+    threads, all of them done (or the first error raised) on the way out. On a UC volume each file costs
+    about half a second (the upload on close), whatever its size: a seed task wrote 130 files in 80 s one
+    by one. The files and their contents are the same. Nested: the outer one waits."""
+    global _PENDING, _POOL
+    if _PENDING is not None:
+        yield
+        return
+    _PENDING, _POOL = [], ThreadPoolExecutor(max_workers=workers)
+    try:
+        yield
+        for future in _PENDING:
+            future.result()
+    finally:
+        _POOL.shutdown(wait=True)
+        _PENDING = _POOL = None
+
+
+def _write_bytes(p: Path, payload: bytes) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(payload)
+
+
+def write_file(path: str, payload: bytes, compress: bool | None = None) -> str:
+    """Write one raw file in one call; with config.COMPRESS_RAW as <path>.gz (gzip level 1). Returns the path.
+
+    The seed run's tasks share the write throughput of the volume (about 25 MB/s for one writer, less with
+    many): gzip writes about 8x fewer bytes for under a second of CPU per 100 MB. Auto Loader reads .gz files
+    by the file extension. Not for XML (compress=False): Spark plans the read by the bytes on disk, so gzipped
+    XML gets few tasks, and parsing XML is slow; the raw stage of the Windows events took 3x as long."""
+    import config
+    p = Path(path)
+    if config.COMPRESS_RAW if compress is None else compress:
+        payload, p = gzip.compress(payload, compresslevel=1, mtime=0), p.with_name(p.name + ".gz")
+    if _PENDING is not None:
+        _PENDING.append(_POOL.submit(_write_bytes, p, payload))
+    else:
+        _write_bytes(p, payload)
+    return str(p)
+
+
+def write_jsonl(events: Iterable[dict[str, Any]], path: str) -> str:
+    """Write events as JSON Lines (one record per line, UTF-8). Returns the path (write_file)."""
+    return write_file(path, "".join(json.dumps(ev, separators=(",", ":")) + "\n" for ev in events).encode("utf-8"))
+
+
+def write_xml(elements: Iterable[ET.Element], path: str) -> str:
+    """Write Event elements wrapped in <Events> root as XML, never compressed. Returns the path (write_file)."""
     root = ET.Element("Events")
     for el in elements:
         root.append(el)
-    xml_bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    with open(path, "wb") as f:
-        f.write(xml_bytes)
+    return write_file(path, ET.tostring(root, encoding="utf-8", xml_declaration=True), compress=False)
 
 
 def write_xml_chunked(elements: Sequence[ET.Element], dir_path: str,
@@ -123,6 +183,5 @@ def write_xml_chunked(elements: Sequence[ET.Element], dir_path: str,
     for idx in range(0, len(elements), chunk_size):
         chunk = elements[idx:idx + chunk_size]
         out_path = str(Path(dir_path) / f"{prefix}-{idx // chunk_size:04d}.xml")
-        write_xml(chunk, out_path)
-        paths.append(out_path)
+        paths.append(write_xml(chunk, out_path))
     return paths

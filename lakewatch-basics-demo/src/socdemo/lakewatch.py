@@ -1,4 +1,4 @@
-"""Small Lakewatch v2 REST client: parsers, datasources, ingestion-job wait.
+"""Small Lakewatch REST client: parsers, datasources, ingestion-job wait.
 
 Copied from identity-graph-demo/src/igdemo/lakewatch.py (each demo package is standalone).
 Changes: ensure_datasource takes the Auto Loader settings and the schedule of datasources.yaml
@@ -15,6 +15,7 @@ import time
 import yaml
 
 BASE = "/api/2.0/lakewatch"
+_UNKNOWN = object()   # `found` not given: look the object up
 
 
 def parser_summary(spec_text: str) -> str:
@@ -66,10 +67,12 @@ class Lakewatch:
         self.api.do("POST", f"{BASE}/folders", body={"catalog_name": self.catalog, "schema_name": self.schema})
         return "created"
 
-    def ensure_parser(self, name: str, spec_text: str, summary: str) -> tuple[str, str, int]:
+    def ensure_parser(self, name: str, spec_text: str, summary: str, found=_UNKNOWN) -> tuple[str, str, int]:
+        """`found`: the parser as listed, or None, when the caller listed the parsers already."""
         tag = self.spec_tag(spec_text)
         description = f"{summary} ({tag})"
-        found = self._find("parsers", "parser_name", name)
+        if found is _UNKNOWN:
+            found = self._find("parsers", "parser_name", name)
         if found is None:
             made = self.api.do("POST", f"{BASE}/parsers", body={
                 "catalog_name": self.catalog, "schema_name": self.schema, "parser_name": name,
@@ -97,20 +100,24 @@ class Lakewatch:
                 return {p["parser_name"]: (p["parser_id"], int(p.get("latest_version", 1))) for p in items}
 
     def ensure_datasource(self, name: str, autoloader: dict, parsers: list[tuple[str, int, str]],
-                          raw_table: str, warehouse_id: str, schedule: dict) -> tuple[str, dict]:
+                          raw_table: str, warehouse_id: str, schedule: dict,
+                          compute_mode: str | None = None, found=_UNKNOWN) -> tuple[str, dict]:
         """Create the datasource, or update its parsers and schedule when they changed. Returns (action,
         datasource). A change of the files it reads (format, location, options) is an error.
 
         `autoloader`: format, location and format_options; `parsers`: (id, version, target table) in
-        routing order. warehouse_id is input-only: create and update need it; reads never return it."""
+        routing order. warehouse_id is input-only: create and update need it; reads never return it.
+        `compute_mode`: e.g. DS_COMPUTE_PERFORMANCE_OPTIMIZED (faster start, higher cost); None = Lakewatch's default."""
         wanted = [{"id": pid, "version": str(v), "target_table": self._table(t)} for pid, v, t in parsers]
-        found = self.find_datasource(name)
+        if found is _UNKNOWN:
+            found = self.find_datasource(name)
         if found is None:
             return "created", self.api.do("POST", f"{BASE}/datasources", body={
                 "catalog_name": self.catalog, "schema_name": self.schema, "datasource_name": name,
                 "autoloader": {**autoloader, "include_existing_files": True,
                                "raw_table": self._table(raw_table)},
-                "parsers": wanted, "schedule": schedule, "warehouse_id": warehouse_id})
+                "parsers": wanted, "schedule": schedule, "warehouse_id": warehouse_id,
+                **({"compute_mode": compute_mode} if compute_mode else {})})
         old = found.get("autoloader") or {}
         moved = [k for k in ("format", "location", "format_options") if old.get(k) != autoloader.get(k)]
         if moved:
@@ -122,6 +129,8 @@ class Lakewatch:
             changes["parsers"] = wanted
         if found.get("schedule") != schedule:
             changes["schedule"] = schedule
+        if compute_mode and found.get("compute_mode") != compute_mode:
+            changes["compute_mode"] = compute_mode
         if not changes:
             return "unchanged", found
         return "updated", self.api.do("PATCH", f"{BASE}/datasources/{found['datasource_id']}",

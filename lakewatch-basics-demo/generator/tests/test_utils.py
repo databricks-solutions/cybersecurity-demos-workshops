@@ -90,3 +90,21 @@ def test_write_xml_chunked_splits_at_chunk_size(tmp_path):
 def test_write_xml_chunked_empty_input_writes_no_files(tmp_path):
     paths = u.write_xml_chunked([], str(tmp_path), prefix="batch", chunk_size=1000)
     assert paths == []
+
+
+def test_compressed_raw_files_hold_the_same_lines(tmp_path, monkeypatch):
+    import gzip
+    import config
+    events = [{"a": 1, "b": "x"}, {"a": 2}]
+    plain = u.write_jsonl(events, str(tmp_path / "p" / "e.jsonl"))
+    monkeypatch.setattr(config, "COMPRESS_RAW", True)
+    packed = u.write_jsonl(events, str(tmp_path / "z" / "e.jsonl"))
+    assert packed.endswith("e.jsonl.gz") and gzip.decompress(open(packed, "rb").read()) == open(plain, "rb").read()
+    xml = u.write_xml([u.ET.Element("Event")], str(tmp_path / "z" / "e.xml"))   # XML stays plain
+    assert xml.endswith(".xml") and b"<Events><Event /></Events>" in open(xml, "rb").read()
+
+
+def test_parallel_writes_write_every_file_before_the_block_ends(tmp_path):
+    with u.parallel_writes(workers=4):
+        paths = [u.write_jsonl([{"i": i}], str(tmp_path / f"d{i % 3}" / f"f{i}.jsonl")) for i in range(40)]
+    assert all(open(p).read() == f'{{"i":{i}}}\n' for i, p in enumerate(paths))

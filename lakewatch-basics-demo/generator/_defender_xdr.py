@@ -259,23 +259,24 @@ def generate(mode: str, t0: datetime, cast: _s.Cast, target_events: int,
 
     paths: list[str] = []
 
-    # 1. Scripted incidents — driver, batch_idx=0.
-    incident_events: list[tuple[datetime, dict]] = []
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_a(rng, t0, cast))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_g(rng, t0, cast))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_b(rng, window_start, t0, cast, cve_ids))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_c(rng, t0, cast))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_e_ioc(rng, window_start, t0, cast, count=80))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_f_exfil(rng, window_start, t0, cast))
-    if incident_events:
-        paths.extend(_write_jsonl_batch(incident_events, out_root, seed, run_id, 0))
-        incident_events = None
+    # 1. Scripted incidents — driver, batch_idx=0; only shard 0 writes them, so only shard 0 builds them.
+    if _utils.first_shard():
+        incident_events: list[tuple[datetime, dict]] = []
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_a(rng, t0, cast))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_g(rng, t0, cast))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_b(rng, window_start, t0, cast, cve_ids))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_c(rng, t0, cast))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_e_ioc(rng, window_start, t0, cast, count=80))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_f_exfil(rng, window_start, t0, cast))
+        if incident_events:
+            paths.extend(_write_jsonl_batch(incident_events, out_root, seed, run_id, 0))
+            incident_events = None
 
     # 2. Background — parallelize across processes.
     chunk_size = config.GEN_CHUNK_SIZE
@@ -294,7 +295,8 @@ def generate(mode: str, t0: datetime, cast: _s.Cast, target_events: int,
     max_workers = config.GEN_MAX_WORKERS
     if max_workers is None:
         max_workers = os.cpu_count() or 1
-    effective_workers = max(1, min(max_workers, num_chunks))
+    chunk_specs = _utils.shard_of(chunk_specs)   # this task's chunks (config.SHARD of config.SHARDS)
+    effective_workers = max(1, min(max_workers, len(chunk_specs)))
 
     if effective_workers == 1:
         for spec in chunk_specs:
@@ -309,6 +311,8 @@ def generate(mode: str, t0: datetime, cast: _s.Cast, target_events: int,
 
 def _tvm_paths(mode, t0, cast, seed) -> list[str]:
     """TVM snapshots into the same directory; own RNG, so other files are unchanged."""
+    if not _utils.first_shard():   # the daily snapshot: shard 0 only
+        return []
     if not config.EXPOSURE_ENABLED:
         return []
     return _defender_tvm.generate(mode, t0, cast, seed,
@@ -329,6 +333,7 @@ def _generate_chunk(spec) -> list[str]:
     return _write_jsonl_batch(batch, Path(out_root_str), seed, run_id, batch_idx)
 
 
+@_utils.parallel_writes()
 def _write_jsonl_batch(events: list[tuple[datetime, dict]], out_root: Path,
                        seed: int, run_id: str, batch_idx: int) -> list[str]:
     """Bucket a batch by (date, AH-table) and write one file per group.
@@ -339,10 +344,11 @@ def _write_jsonl_batch(events: list[tuple[datetime, dict]], out_root: Path,
     for ts, ev in events:
         date_str = ts.strftime("%Y-%m-%d")
         cat = ev["category"].replace("AdvancedHunting-", "").lower()
-        by_key.setdefault((date_str, cat), []).append(ev)
+        by_key.setdefault((date_str, cat, config.DEFENDER_FOLDERS.get(ev["category"], config.DEFENDER_DEFAULT_FOLDER)),
+                          []).append(ev)
     paths: list[str] = []
-    for (date_str, cat), evs in sorted(by_key.items()):
-        path = str(out_root / date_str /
+    for (date_str, cat, folder), evs in sorted(by_key.items()):   # folder: config.DEFENDER_FOLDERS
+        path = str(out_root / folder / date_str /
                    f"insights-logs-advancedhunting-{cat}-{seed:06d}-{run_id}-{batch_idx:05d}.json")
         _utils.write_jsonl(evs, path)
         paths.append(path)

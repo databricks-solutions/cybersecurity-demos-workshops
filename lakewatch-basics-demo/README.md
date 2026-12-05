@@ -78,20 +78,45 @@ cd lakewatch-basics-demo
 # 0. The Python environment of the bundle and the CLI (once).
 uv sync --extra dev
 
-# 1. Schema, raw volume, generator job, hunt notebooks.
-databricks bundle deploy -t demo -p <profile> --var catalog=<catalog>
+# 1. Everything, from an empty schema: bundle deploy, seed run, helper functions, parsers,
+#    datasources, first ingestion, rules (each with its backfill), views, Genie space and dashboard,
+#    steps that can overlap run at the same time (`socdemo/fast.py`). About 7 minutes.
+#    Add --directory-listing (before `up`) where the volume's storage has no file events.
+uv run socdemo --profile <profile> --catalog <catalog> up --warehouse-id <warehouse-id> --bundle-target demo
 
-# 2. Write the history (about 15 minutes with the defaults).
-databricks bundle run soc_demo_generator -t demo -p <profile> --var catalog=<catalog> --params mode=seed
-
-# 3. Helper functions, parsers, datasources (waits for the first ingestion), rules, backfill
-#    (about 20 minutes).
-uv run socdemo --profile <profile> --catalog <catalog> deploy --warehouse-id <warehouse-id>
-
-# 4. Rows per table and signals per rule.
+# 2. Rows per table and signals per rule.
 uv run socdemo --profile <profile> --catalog <catalog> status --warehouse-id <warehouse-id>
+```
 
-# 5. The Genie space and the dashboard (they need the tables and views of step 3).
+`up` refuses a schema that has the demo's datasources, or a raw volume with files of an earlier seed
+(the rows would be there twice): run `socdemo teardown` and `databricks bundle destroy` first, or
+`socdemo deploy` to update a deployed demo. With the defaults (100,000 events per day and source),
+`up` takes about 7 minutes. How it is fast:
+
+- The seed run is one job task per source and shard (`resources/generator.job.yml`). The shards
+  write the same files as one task (each chunk of 50,000 events has its own seeded RNG). The JSON
+  sources are gzipped; the XML stays plain (gzipped XML ingests slower). The tasks are written by
+  `tools/gen_generator_job.py` from its `FANOUT` (change the shard counts there and run it).
+- While the seed runs, `up` creates the parsers and datasources (several at once), patches their
+  ingestion notebooks and cancels Lakewatch's first runs (they would read an empty folder).
+- A datasource's ingestion starts as soon as its source is written. Windows events, CrowdStrike and
+  Defender XDR have several datasources each, so that their ingestion runs in parallel (see
+  [Several datasources for one source](#several-datasources-for-one-source)).
+- The ingestion notebook ends a run after one drained pass (`socdemo/directory_listing.py`); `up`
+  checks that the raw rows equal the parsed rows after each run.
+- Each rule is created as soon as its tables are ingested, with the backfill lookback, so the run
+  that the create starts is the backfill; then it gets its own lookback back.
+- If a create fails with a server error, Lakewatch can keep the name without the object (also for a
+  name deleted a moment ago). The rule or datasource is then created as `<name>_r2` (`_r3`, ...), and
+  every lookup accepts the suffix (`socdemo/names.py`).
+- Each step prints `== HH:MM:SS +M:SS what`.
+
+The steps one by one (`deploy` also updates a deployed demo):
+
+```bash
+databricks bundle deploy -t demo -p <profile> --var catalog=<catalog>
+databricks bundle run soc_demo_generator -t demo -p <profile> --var catalog=<catalog> --params mode=seed
+uv run socdemo --profile <profile> --catalog <catalog> deploy --warehouse-id <warehouse-id>
 databricks bundle deploy -t demo -p <profile> --var catalog=<catalog> \
   --var genie=true --var dashboard=true --var warehouse_id=<warehouse-id>
 ```
@@ -104,13 +129,47 @@ version only when a parser changed, and updates a rule only when a field changed
 `deploy` backfills only the rules it created (a backfill raises the signals of the history again;
 `socdemo backfill` runs all of them on purpose). A datasource gets a new schedule in place; a new
 volume or file format needs `teardown` first. The commands
-are `check`, `helpers`, `parsers`, `datasources`, `rules`, `backfill`, `status`, `teardown` and
-`deploy` (all of them in order, except `status` and `teardown`). Run
-`uv run socdemo --catalog x <command> --help` for the options.
+are `check`, `helpers`, `parsers`, `datasources`, `rules`, `backfill`, `status`, `teardown`, `deploy`
+(all of them in order, except `status` and `teardown`) and `up`. Run
+`uv run socdemo --catalog x <command> --help` for the options. Rules are created several at a time
+(`--rule-workers`, default 4; more makes Lakewatch fail more creates). The generator job has a `t0`
+parameter (`up --t0`; ISO time, empty = now) to write the same data twice, for example to compare two
+deployments.
 
 The Lakewatch objects run as the identity of the CLI profile. To deploy with a service
 principal, use a profile for that service principal, and set `run_as` on the target in
 `databricks.yml` for the generator job.
+
+### Several datasources for one source
+
+The demo has 15 datasources for 7 sources. Entra ID, Azure Activity, Trivy and Zeek DHCP have one
+datasource each. The three big sources have one datasource per group of events, each over a folder
+of its own (`datasources.yaml`):
+
+| Source | Datasources (folders) | Grouped by |
+|---|---|---|
+| Windows events (XML) | `security`, `sysmon`, `other` | event channel or provider |
+| CrowdStrike Falcon FDR | `process`, `network`, `dns`, `other` | `event_simpleName` |
+| Microsoft Defender XDR | `device`, `email`, `alert`, `tvm` | event category |
+
+This split is only for the speed of the first ingestion. A datasource has several parsers, and
+each parser writes its own table. On each pass of an ingestion run, Lakewatch starts the query of
+every parser of the datasource, about 4 seconds per parser. With the 21 Windows parsers in one
+datasource, the first ingestion of the seed takes several minutes. Three smaller datasources run
+at the same time, so the first ingestion of all sources takes about 3 minutes.
+
+The generator writes each event into the folder of the first parser that claims it, in the parser
+order of the source. So each event lands in the same table as with one datasource per source
+(`generator/tests/test_source_folders.py` checks this). The rules and the hunts read the tables,
+so they do not see the split.
+
+**Do not copy this layout for your own data.** In a real deployment, a log shipper (or an export
+of the product) writes one source to one location. Use one datasource for that location, with all
+the parsers of the source. A split like this one needs a step before Lakewatch that sends each
+event to its own folder. That step is extra work, and it can lose events if it does not match the
+parsers. With the daily data volumes of most sources, one datasource per source is fast enough.
+Split a source only if its events already arrive in separate locations (for example, one export
+per Windows event channel).
 
 ## Variables
 
@@ -132,7 +191,10 @@ change these times, pass `--datasource-cron` and `--rule-cron` (Quartz, UTC) to 
 
 Some examples:
 
-- A smaller demo: add `--var events_per_day=50000` to `databricks bundle deploy`.
+- A smaller demo: add `--var events_per_day=50000` to `databricks bundle deploy`. This changes
+  alerts: the planted incidents are the same, but the statistical rules read the background (for
+  example, `discovery_command_execution__crowdstrike` can raise no signal, and
+  `anomalous_off_hours_login_rate__*` can flag other users).
 - A longer history (four rules use a 14-day baseline, and incident F spans 14 days):
   `--var history_days=15` for the bundle, and `socdemo deploy --history-days 15` so that the
   backfill covers it.
@@ -235,6 +297,9 @@ All planted incidents and their hunts are in [The planted incidents](#the-plante
 - **How does Lakewatch read the logs?** A datasource reads files from a volume. A parser for
   each log type gives the fields their names and types, and writes its own table. The demo has
   54 custom parsers and uses 3 built-in ones.
+- **Why do Windows events, CrowdStrike and Defender have several datasources?** Only so that the
+  first ingestion of the demo is fast. For your own data, use one datasource per source. See
+  [Several datasources for one source](#several-datasources-for-one-source).
 - **Do I need to convert my data to a common model?** No. Each table keeps the structure of
   its source. Rules and hunts read these tables directly.
 - **Why do some rules have no alerts?** They are valid detections, but the generated data has

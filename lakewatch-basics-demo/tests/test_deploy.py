@@ -34,12 +34,12 @@ def test_deploy_parsers_covers_datasources(api):
 def test_datasource_body(api):
     lw = Lakewatch(api, "c", "s")
     ids = deploy.deploy_parsers(lw)
-    deploy.deploy_datasources(lw, ids, DemoConfig("c", "s"), "wh", "0 30 17 * * ?", only=["demo_windows_events"])
+    deploy.deploy_datasources(lw, ids, DemoConfig("c", "s"), "wh", "0 30 17 * * ?", only=["demo_windows_security"])
     (body,) = [c[3] for c in api.posts(f"{BASE}/datasources")]
     assert body["autoloader"]["format"] == "AUTOLOADER_FORMAT_XML"
     assert body["autoloader"]["format_options"] == {"rowTag": "Event"}
-    assert body["autoloader"]["location"] == "/Volumes/c/s/raw/raw_windows_events_xml/"
-    assert body["autoloader"]["raw_table"]["table_name"] == "demo_windows_events_raw"
+    assert body["autoloader"]["location"] == "/Volumes/c/s/raw/raw_windows_events_xml/security/"
+    assert body["autoloader"]["raw_table"]["table_name"] == "demo_windows_security_raw"
     assert body["schedule"] == {"cron_expression": "0 30 17 * * ?"}
     assert body["warehouse_id"] == "wh"
 
@@ -103,7 +103,7 @@ def test_alerts_view_counts_distinct():
 def test_parsed_tables_use_table_map():
     tables = deploy.parsed_tables()
     assert tables["azure_signin"] == "demo_azure_entra"
-    assert tables["windows_sysmon_process"] == "demo_windows_events"
+    assert tables["windows_sysmon_process"] == "demo_windows_sysmon"
     assert not any(t.startswith("builtin:") for t in tables)
     assert set(tables.values()) <= set(deploy.layout()["datasources"])
 
@@ -167,8 +167,8 @@ def test_summary_users():
 def test_lakewatch_events_filter_on_datasource_ids(api):
     lw = Lakewatch(api, "cat", "s")
     made = deploy.deploy_datasources(lw, deploy.deploy_parsers(lw), DemoConfig("cat", "s"), "wh", "0 30 17 * * ?",
-                                     only=["demo_windows_events"])
-    ds_id = made["demo_windows_events"]["datasource_id"]
+                                     only=["demo_windows_security"])
+    ds_id = made["demo_windows_security"]["datasource_id"]
     deploy.deploy_views(api, DemoConfig("cat", "s"), "wh")
     events = next(s for s in api.sql_calls if ".lakewatch_events" in s.split("AS", 1)[0])
     assert f"resource_id IN ('{ds_id}')" in events

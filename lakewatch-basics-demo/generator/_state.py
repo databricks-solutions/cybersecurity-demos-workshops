@@ -7,7 +7,7 @@ then, capped at STREAM_WINDOW_HOURS (24). Without this, the first daily run afte
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import config
@@ -15,19 +15,34 @@ import config
 STATE_FILE = "_generator_state.json"
 
 
+def aware(t: datetime) -> datetime:
+    """t with a time zone: a time without one is UTC (the demo's times are UTC)."""
+    return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
+
+
+def resolve_t0(t0_param: str, start_ms: str) -> datetime:
+    """The run's "now": the t0 parameter (ISO; UTC unless it says otherwise), else the job run's start
+    (the same in every task), else now. Always with a time zone: the state file is compared with it."""
+    if t0_param.strip():
+        return aware(datetime.fromisoformat(t0_param.strip().replace("Z", "+00:00")))
+    if start_ms.strip():
+        return datetime.fromtimestamp(int(start_ms) / 1000, tz=timezone.utc)
+    return datetime.now(tz=timezone.utc)
+
+
 def stream_window_hours(volume_base, t0: datetime) -> float:
     """Hours since the last run's t0, in (0, STREAM_WINDOW_HOURS]; STREAM_WINDOW_HOURS without a state."""
     cap = config.STREAM_WINDOW_HOURS
     try:
-        last = datetime.fromisoformat(json.loads((Path(volume_base) / STATE_FILE).read_text())["t0"])
+        last = aware(datetime.fromisoformat(json.loads((Path(volume_base) / STATE_FILE).read_text())["t0"]))
     except (OSError, ValueError, KeyError, TypeError):
         return cap
-    hours = (t0 - last).total_seconds() / 3600
+    hours = (aware(t0) - last).total_seconds() / 3600
     return round(hours, 4) if 0 < hours < cap else cap
 
 
 def write_state(volume_base, t0: datetime) -> None:
-    (Path(volume_base) / STATE_FILE).write_text(json.dumps({"t0": t0.isoformat()}))
+    (Path(volume_base) / STATE_FILE).write_text(json.dumps({"t0": aware(t0).isoformat()}))
 
 
 def prepare_window(mode: str, volume_base, t0: datetime) -> float | None:

@@ -50,6 +50,12 @@ variables:
     description: UNPAUSED keeps the incidents recent; PAUSED saves compute.
     default: UNPAUSED
 
+  directory_listing:
+    description: >-
+      "true" where the volume's storage has no file events (on AWS: no S3 event notifications). The
+      generator job then runs the ingestion itself, with Lakewatch's ingestion notebooks patched to
+      directory listing. Pass `socdemo --directory-listing` too.
+    default: "false"
   genie:
     description: >-
       Create the Genie space. Use true only after `socdemo deploy` (the space needs the parsed

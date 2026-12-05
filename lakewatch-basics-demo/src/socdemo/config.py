@@ -9,6 +9,9 @@ class DemoConfig:
     schema: str
     volume: str = "raw"
     profile: str | None = None
+    # True where the volume's storage has no file events: patch Lakewatch's ingestion notebooks to
+    # directory listing and start the ingestion runs (socdemo/directory_listing.py)
+    directory_listing: bool = False
 
     @property
     def volume_root(self) -> str:

@@ -160,15 +160,16 @@ def generate(mode: str, t0: datetime, cast: _s.Cast, target_events: int,
 
     paths: list[str] = []
 
-    # 1. Scripted incidents — driver, batch_idx=0.
-    incident_events: list[tuple[datetime, dict]] = []
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_b(rng, window_start, t0, cast, cve_ids, rgs))
-    if config.PLANT_INCIDENTS:
-        incident_events.extend(_emit_incident_h(rng, t0, cast, rgs))
-    if incident_events:
-        paths.extend(_write_jsonl_batch(incident_events, out_root, seed, run_id, 0))
-        incident_events = None
+    # 1. Scripted incidents — driver, batch_idx=0; only shard 0 writes them, so only shard 0 builds them.
+    if _utils.first_shard():
+        incident_events: list[tuple[datetime, dict]] = []
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_b(rng, window_start, t0, cast, cve_ids, rgs))
+        if config.PLANT_INCIDENTS:
+            incident_events.extend(_emit_incident_h(rng, t0, cast, rgs))
+        if incident_events:
+            paths.extend(_write_jsonl_batch(incident_events, out_root, seed, run_id, 0))
+            incident_events = None
 
     # 2. Background — parallelize across processes.
     chunk_size = config.GEN_CHUNK_SIZE
@@ -187,7 +188,8 @@ def generate(mode: str, t0: datetime, cast: _s.Cast, target_events: int,
     max_workers = config.GEN_MAX_WORKERS
     if max_workers is None:
         max_workers = os.cpu_count() or 1
-    effective_workers = max(1, min(max_workers, num_chunks))
+    chunk_specs = _utils.shard_of(chunk_specs)   # this task's chunks (config.SHARD of config.SHARDS)
+    effective_workers = max(1, min(max_workers, len(chunk_specs)))
 
     if effective_workers == 1:
         for spec in chunk_specs:
@@ -214,6 +216,7 @@ def _generate_chunk(spec) -> list[str]:
     return _write_jsonl_batch(batch, Path(out_root_str), seed, run_id, batch_idx)
 
 
+@_utils.parallel_writes()
 def _write_jsonl_batch(events: list[tuple[datetime, dict]], out_root: Path,
                        seed: int, run_id: str, batch_idx: int) -> list[str]:
     """Bucket by date and write one file per day for this batch."""

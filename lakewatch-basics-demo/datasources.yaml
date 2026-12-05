@@ -2,29 +2,80 @@
 # are in datasource order (first match wins). A parser name is a custom parser in the demo schema;
 # `builtin:<name>` is a built-in parser. Each parser writes the table of its own name, or the name
 # in `tables`. The CLI adds the catalog, schema, volume path, warehouse and schedule.
+# `source`: the generator that writes the directory (`socdemo up` ingests a datasource as soon as the
+# job tasks of its generator are done). `label`: the source name in source_volume (default: the name
+# without demo_).
 
 datasources:
-  demo_defender_xdr:
-    dir: raw_defender_xdr
+  # Defender XDR and CrowdStrike: four datasources each, over the folders that the generator writes
+  # (generator/config.py), for the same reason as the Windows events below. Each folder's parsers keep
+  # the parser order of the source, and each event is in the folder of the first parser that claims it
+  # (generator/tests/test_source_folders.py). Every folder gets events, so every table exists.
+  demo_defender_device:
+    dir: raw_defender_xdr/device
+    source: defender_xdr
+    label: defender_xdr
     format: AUTOLOADER_FORMAT_JSONL
-    parsers: [defender_device_events, defender_device_info, defender_device_network_info,
-              defender_device_file_certificate_info, defender_identity_events,
-              defender_alert_events, defender_email_events, defender_url_events,
-              defender_other_events, defender_tvm_software_vulnerabilities,
-              defender_tvm_secure_config_assessment, defender_tvm_secure_config_kb,
-              defender_tvm_software_inventory, defender_tvm_other]
+    parsers: [defender_device_events]
 
-  demo_crowdstrike_fdr:
-    dir: raw_crowdstrike_fdr
+  demo_defender_email:
+    dir: raw_defender_xdr/email
+    source: defender_xdr
+    label: defender_xdr
     format: AUTOLOADER_FORMAT_JSONL
-    parsers: [crowdstrike_detection, crowdstrike_process, crowdstrike_network, crowdstrike_dns,
-              crowdstrike_http, crowdstrike_file, crowdstrike_auth, crowdstrike_account_change,
-              crowdstrike_group_management, crowdstrike_scheduled_task, crowdstrike_script,
-              crowdstrike_email, crowdstrike_ssh, crowdstrike_config_change,
+    parsers: [defender_device_info, defender_device_network_info, defender_device_file_certificate_info,
+              defender_identity_events, defender_email_events]
+
+  demo_defender_alert:
+    dir: raw_defender_xdr/alert
+    source: defender_xdr
+    label: defender_xdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [defender_alert_events, defender_url_events, defender_other_events]
+
+  demo_defender_tvm:
+    dir: raw_defender_xdr/tvm
+    source: defender_xdr
+    label: defender_xdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [defender_tvm_software_vulnerabilities, defender_tvm_secure_config_assessment,
+              defender_tvm_secure_config_kb, defender_tvm_software_inventory, defender_tvm_other]
+
+
+  demo_crowdstrike_process:
+    dir: raw_crowdstrike_fdr/process
+    source: crowdstrike_fdr
+    label: crowdstrike_fdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [crowdstrike_detection, crowdstrike_process, crowdstrike_account_change,
+              crowdstrike_group_management]
+
+  demo_crowdstrike_network:
+    dir: raw_crowdstrike_fdr/network
+    source: crowdstrike_fdr
+    label: crowdstrike_fdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [crowdstrike_network, crowdstrike_scheduled_task, crowdstrike_script]
+
+  demo_crowdstrike_dns:
+    dir: raw_crowdstrike_fdr/dns
+    source: crowdstrike_fdr
+    label: crowdstrike_fdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [crowdstrike_dns, crowdstrike_email, crowdstrike_ssh]
+
+  demo_crowdstrike_other:
+    dir: raw_crowdstrike_fdr/other
+    source: crowdstrike_fdr
+    label: crowdstrike_fdr
+    format: AUTOLOADER_FORMAT_JSONL
+    parsers: [crowdstrike_http, crowdstrike_file, crowdstrike_auth, crowdstrike_config_change,
               crowdstrike_other]
+
 
   demo_azure_entra:
     dir: raw_azure_entra
+    source: azure_entra
     format: AUTOLOADER_FORMAT_JSONL
     parsers: ["builtin:azure_signin", "builtin:azure_audit", "builtin:azure_monitor_activity"]
     tables: {"builtin:azure_signin": azure_signin, "builtin:azure_audit": azure_audit,
@@ -32,30 +83,54 @@ datasources:
 
   demo_azure_activity:
     dir: raw_azure_activity
+    source: azure_activity
     format: AUTOLOADER_FORMAT_JSONL
     parsers: [azure_activity_administrative, azure_activity_security,
               "builtin:azure_monitor_activity"]
     tables: {"builtin:azure_monitor_activity": azure_activity_other}
 
-  demo_windows_events:
-    dir: raw_windows_events_xml
+  # The Windows events: three datasources over the group folders that the generator writes (security,
+  # sysmon, other; generator/config.py), so they ingest in parallel: Lakewatch starts every parser's query
+  # on each pass of a run, about 4 s a parser. The parsers keep the parser order of the
+  # source, and each event is in the folder of the first parser that claims it, so every event lands in
+  # the table of that parser (generator/tests/test_source_folders.py).
+  demo_windows_security:
+    dir: raw_windows_events_xml/security
+    source: windows_events_xml
+    label: windows_events
     format: AUTOLOADER_FORMAT_XML
     format_options: {rowTag: Event}
     parsers: [windows_security_authentication, windows_security_account_change,
               windows_security_group_management, windows_security_user_access,
-              windows_security_process, windows_security_network, windows_security_other,
-              windows_sysmon_process, windows_sysmon_network, windows_sysmon_dns,
-              windows_sysmon_file, windows_sysmon_registry, windows_sysmon_other,
-              windows_powershell_script, windows_defender_detection, windows_taskscheduler,
+              windows_security_process, windows_security_network, windows_security_other]
+
+  demo_windows_sysmon:
+    dir: raw_windows_events_xml/sysmon
+    source: windows_events_xml
+    label: windows_events
+    format: AUTOLOADER_FORMAT_XML
+    format_options: {rowTag: Event}
+    parsers: [windows_sysmon_process, windows_sysmon_network, windows_sysmon_dns,
+              windows_sysmon_file, windows_sysmon_registry, windows_sysmon_other]
+
+  demo_windows_other:
+    dir: raw_windows_events_xml/other
+    source: windows_events_xml
+    label: windows_events
+    format: AUTOLOADER_FORMAT_XML
+    format_options: {rowTag: Event}
+    parsers: [windows_powershell_script, windows_defender_detection, windows_taskscheduler,
               windows_ntlm_authentication, windows_smbserver_detection, windows_system,
               windows_application, windows_event_other]
 
   demo_trivy:
     dir: raw_trivy
+    source: trivy
     format: AUTOLOADER_FORMAT_JSON
     parsers: [trivy_report]
 
   demo_zeek_dhcp:
     dir: raw_zeek_dhcp
+    source: zeek_dhcp
     format: AUTOLOADER_FORMAT_JSONL
     parsers: [zeek_dhcp]

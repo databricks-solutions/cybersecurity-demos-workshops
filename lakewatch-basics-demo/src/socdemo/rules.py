@@ -6,17 +6,35 @@ calls of the demo stay in this module.
 from __future__ import annotations
 
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
 
+from socdemo import retry
 from socdemo.config import DemoConfig
+from socdemo.names import canonical
 from socdemo.deploy import data_path
+from socdemo.retry import RETRY_DELAYS, TRANSIENT, transient  # noqa: F401 - the names callers use
 
 BASE = "/api/2.0/lakewatch"
 # The keys of a rule that a PATCH may change (the identity keys cannot change).
 IDENTITY = ("catalog_name", "schema_name", "rule_name")
+WORKERS = 4   # rule creates in flight at once; `socdemo --rule-workers` (1 where Lakewatch fails creates under load)
+_UNKNOWN = object()
+GHOST = ("Lakewatch says the name is taken but does not list the rule: a create that failed with a server error "
+         "left it half made. Only dropping the schema clears it (`socdemo teardown --yes`, then `databricks "
+         "bundle destroy`); the deploy goes on without it")
+
+
+class RulesFailed(RuntimeError):
+    """Some rules could not be applied. `actions`: rule name -> action of the rules that were."""
+
+    def __init__(self, failed: list[str], actions: dict[str, str]):
+        super().__init__(f"{len(failed)} rule(s) failed:\n  " + "\n  ".join(failed))
+        self.actions = actions
 
 
 def rule_files() -> list[Path]:
@@ -33,12 +51,13 @@ def render(path: Path, cfg: DemoConfig, warehouse_id: str, cron: str) -> dict:
 
 
 def find(api, rule: dict) -> dict | None:
+    """The deployed rule of a rule file (also under a renamed name, socdemo/names.py)."""
     token = None
     while True:
         query = {"catalog_name": rule["catalog_name"], "page_size": 100, **({"page_token": token} if token else {})}
         page = api.do("GET", f"{BASE}/rules", query=query) or {}
         for r in page.get("rules", []):
-            if (r.get("schema_name"), r.get("rule_name")) == (rule["schema_name"], rule["rule_name"]):
+            if (r.get("schema_name"), canonical(r.get("rule_name"))) == (rule["schema_name"], canonical(rule["rule_name"])):
                 return r
         token = page.get("next_page_token")
         if not token:
@@ -54,11 +73,13 @@ def _differs(have, want) -> bool:
     return have != want
 
 
-def apply(api, rule: dict, warehouse_id: str) -> str:
+def apply(api, rule: dict, warehouse_id: str, found=_UNKNOWN) -> str:
     """Create the rule, or PATCH the fields that differ. Returns created, updated or unchanged.
 
-    A create or PATCH is validated first (SQL dry run on the warehouse) and starts one run of the rule."""
-    found = find(api, rule)
+    `found`: the rule as the API holds it, or None, when the caller listed the rules already.
+    A create or PATCH is validated first (SQL dry run on the warehouse); a create starts one run of the rule."""
+    if found is _UNKNOWN:
+        found = find(api, rule)
     fields = {k: v for k, v in rule.items() if k not in IDENTITY}
     if found is None:
         api.do("POST", f"{BASE}/rules:validateRule", body={"rule": rule, "warehouse": warehouse_id})
@@ -76,24 +97,41 @@ def apply(api, rule: dict, warehouse_id: str) -> str:
     return "updated"
 
 
-def deploy_rules(api, cfg: DemoConfig, warehouse_id: str, cron: str) -> dict[str, str]:
+def _apply_with_retry(api, rule: dict, warehouse_id: str, found, sleep=time.sleep) -> str:
+    """apply, retried (socdemo/retry.py: a transient error, a create that made the rule after all, a ghost
+    name: created as _r2, _r3, ...)."""
+    return retry.ensure(lambda name, f: apply(api, {**rule, "rule_name": name}, warehouse_id, f),
+                        lambda: find(api, rule), rule["rule_name"], what=f"rule {rule['rule_name']}",
+                        found=found, ghost_message=GHOST, sleep=sleep)
+
+
+def deploy_rules(api, cfg: DemoConfig, warehouse_id: str, cron: str, *, workers: int = WORKERS,
+                 sleep=time.sleep) -> dict[str, str]:
     """Apply every rule file; returns rule name -> action.
 
-    A rule that fails (for example a parsed table that has no rows yet, so it does not exist) does not
-    stop the others; the error lists all of them at the end. Running it again applies the rest."""
+    The rules are listed once and applied `workers` at a time. A rule that fails (for example a parsed
+    table that has no rows yet, so it does not exist) does not stop the others; the error lists all of
+    them at the end. Running it again applies the rest."""
+    wanted = [render(path, cfg, warehouse_id, cron) for path in rule_files()]
+    have = {canonical(r.get("rule_name")): r for r in list_rules(api, cfg)}
+
+    def one(rule):
+        return _apply_with_retry(api, rule, warehouse_id, have.get(rule["rule_name"]), sleep)
+
     out, failed = {}, []
-    for path in rule_files():
-        rule = render(path, cfg, warehouse_id, cron)
-        try:
-            out[rule["rule_name"]] = action = apply(api, rule, warehouse_id)
-        except Exception as exc:  # noqa: BLE001 - report every failing rule once
-            failed.append(f"{rule['rule_name']}: {exc}")
-            print(f"rule {rule['rule_name']}: FAILED ({exc})")
-            continue
-        state = "enabled" if rule["schedule"].get("enabled") else "disabled"
-        print(f"rule {rule['rule_name']}: {action} ({state})")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [(rule, pool.submit(one, rule)) for rule in wanted]
+        for rule, future in futures:
+            try:
+                out[rule["rule_name"]] = action = future.result()
+            except Exception as exc:  # noqa: BLE001 - report every failing rule once
+                failed.append(f"{rule['rule_name']}: {exc}")
+                print(f"rule {rule['rule_name']}: FAILED ({exc})")
+                continue
+            state = "enabled" if rule["schedule"].get("enabled") else "disabled"
+            print(f"rule {rule['rule_name']}: {action} ({state})")
     if failed:
-        raise RuntimeError(f"{len(failed)} rule(s) failed:\n  " + "\n  ".join(failed))
+        raise RulesFailed(failed, out)
     return out
 
 
@@ -107,47 +145,80 @@ def backfill_lookback(history_days: int) -> str:
     return f"{int(history_days) + 1}d"
 
 
+BACKFILL_GRACE_S = 60   # how long to look for the run that a lookback PATCH starts before starting one
+
+
+def _start_and_wait(api, job_id, since_ms: int, sleep=time.sleep, now=time.time) -> dict:
+    """Wait for one run of the rule's job that started at or after since_ms (taken before the PATCH of the
+    lookback, so a run that Lakewatch starts during the PATCH counts).
+
+    Lakewatch up to 2026-11 started that run itself; today it does not. So look for it for
+    BACKFILL_GRACE_S first (a second run over the history would raise its signals twice), then start it
+    after the active run (such as the run of the create) ends; again if the job skipped it."""
+    from socdemo.directory_listing import wait_or_start
+    return wait_or_start(api, job_id, since_ms, grace_s=BACKFILL_GRACE_S, sleep=sleep, now=now)
+
+
 def backfill(api, cfg: DemoConfig, warehouse_id: str, cron: str, lookback: str = "11d", wait=None,
-             only: set[str] | None = None) -> list[str]:
+             only: set[str] | None = None, *, workers: int = 16) -> list[str]:
     """Run each enabled rule that uses IN_TIMERANGE once over the seed history, then set its lookback back.
 
-    Lakewatch has no backfill API: a longer timerange.extend_lookback and a PATCH (which starts one
-    run) is the way. The rules without IN_TIMERANGE already read the whole table. `only`: rule names
-    to backfill (default: all). Each wait accepts only a run that started after that rule's PATCH (not
-    the run of an earlier create). The lookbacks are restored even when a wait fails or is
-    interrupted; a restore that fails does not stop the others. Returns the names of the rules that ran."""
-    from socdemo.lakewatch import wait_for_run
-    wait = wait or (lambda api, job_id, since_ms: wait_for_run(api, job_id, since_ms))
-    targets = []
+    Lakewatch has no backfill API: a longer timerange.extend_lookback and one run is the way. A PATCH of
+    the timerange alone no longer starts a run (since 2026-12), so each rule's run is started here if
+    Lakewatch did not start one, and all of them run and are waited for at once (before, each wait sat out a 120 s grace in turn: about
+    95 minutes for 31 rules). The rules without IN_TIMERANGE already read the whole table. `only`: rule
+    names to backfill (default: all). `wait(api, job_id, since_ms)`: a test hook that replaces the run.
+    The lookbacks are restored even when a run fails or is interrupted; a restore that fails does not
+    stop the others. Returns the names of the rules that ran."""
+    wait = wait or _start_and_wait
+    deployed = {canonical(r.get("rule_name")): r for r in list_rules(api, cfg)}
+    targets, missing = [], []
     for path in rule_files():
         rule = render(path, cfg, warehouse_id, cron)
         if only is not None and rule["rule_name"] not in only:
             continue
         if rule["schedule"].get("enabled") and rule.get("timerange", {}).get("extend_lookback", "0s") != "0s":
-            found = find(api, rule)
-            if found is None:
-                raise RuntimeError(f"rule {rule['rule_name']} is not deployed; run `socdemo rules` first")
+            found = deployed.get(rule["rule_name"])
+            if found is None:   # backfill the others; reported at the end
+                missing.append(rule["rule_name"])
+                continue
             targets.append((rule, found))
-    patched = []
+    patched, lock = [], threading.Lock()
+
+    def run(item):
+        rule, found = item
+        since_ms = int(time.time() * 1000)   # before the PATCH: a run it starts at once still counts
+        with lock:   # recorded before the PATCH, so the finally below restores it whatever happens next
+            patched.append((rule, found))
+        _set_lookback(api, found["rule_id"], lookback)
+        job_id = (found.get("status") or {}).get("job_id") or \
+            (api.do("GET", f"{BASE}/rules/{found['rule_id']}").get("status") or {}).get("job_id")
+        wait(api, job_id, since_ms)
+        print(f"rule {rule['rule_name']}: backfill run finished")
+
+    def restore(item):
+        rule, found = item
+        try:
+            _set_lookback(api, found["rule_id"], rule["timerange"]["extend_lookback"])
+        except Exception as exc:  # noqa: BLE001 - restore the others, then report
+            return f"{rule['rule_name']} ({exc})"
+        return None
+
     try:
-        for rule, found in targets:
-            _set_lookback(api, found["rule_id"], lookback)
-            patched.append((rule, found, int(time.time() * 1000)))
-        for rule, found, since_ms in patched:
-            job_id = (found.get("status") or {}).get("job_id") or \
-                (api.do("GET", f"{BASE}/rules/{found['rule_id']}").get("status") or {}).get("job_id")
-            wait(api, job_id, since_ms)
-            print(f"rule {rule['rule_name']}: backfill run finished")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            errors = [f.exception() for f in [pool.submit(run, t) for t in targets]]
+        failed = [e for e in errors if e is not None]
+        if failed:
+            raise RuntimeError(f"{len(failed)} backfill run(s) failed; first: {failed[0]}") from failed[0]
     finally:
-        left = []
-        for rule, found, _ in patched:
-            try:
-                _set_lookback(api, found["rule_id"], rule["timerange"]["extend_lookback"])
-            except Exception as exc:  # noqa: BLE001 - restore the others, then report
-                left.append(f"{rule['rule_name']} ({exc})")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            left = [x for x in pool.map(restore, list(patched)) if x]
         if left:
             raise RuntimeError(f"the lookback of {len(left)} rule(s) is still {lookback}: {'; '.join(left)}. "
                                f"Run `socdemo rules` to set it back.")
+    if missing:
+        raise RuntimeError(f"{len(missing)} enabled rule(s) are not deployed, so not backfilled: {', '.join(missing)}. "
+                           f"Run `socdemo rules` first.")
     return [rule["rule_name"] for rule, _ in targets]
 
 
@@ -184,10 +255,10 @@ def rule_catalog_rows(api_rules: list[dict], names: set[str]) -> list[dict]:
     rows = []
     for r in api_rules:
         name = r.get("rule_name")
-        if name not in names:
+        if canonical(name) not in names:
             continue
         mitre = r.get("mitre") or []
-        base, _, source = name.partition("__")
+        base, _, source = canonical(name).partition("__")
         rows.append({"rule": name, "base_rule": (r.get("annotations") or {}).get("lw.base_rule", base),
                      "source": source, "enabled": bool((r.get("schedule") or {}).get("enabled")),
                      "severity": r.get("severity"), "fidelity": r.get("fidelity"),

@@ -8,6 +8,7 @@ reads the host from there. Packages are listed even when they have no findings
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -75,6 +76,8 @@ def make_report(host, installs, findings, fixture, created_at: datetime) -> dict
 
 
 def generate(mode: str, t0: datetime, cast, seed: int, fixture: dict | None = None) -> list[str]:
+    if not _utils.first_shard():   # no background chunks: shard 0 writes the whole source
+        return []
     if fixture is None:
         if not config.EXPOSURE_ENABLED:
             return []
@@ -83,14 +86,14 @@ def generate(mode: str, t0: datetime, cast, seed: int, fixture: dict | None = No
     hosts = sorted({i.host for i in installs if i.source == "trivy"}, key=lambda h: h.hostname)
     out_root = Path(config.VOLUME_BASE) / config.SOURCE_DIRS["trivy"]
     run_id = _utils.run_id(t0)
-    paths = []
+    files = []
     for day in inv.snapshot_days(mode):
         ts = inv.day_time(t0, day)
         live = inv.present(findings, day)
         for host in hosts:
             rep = make_report(host, installs, live, fixture, ts)
             path = out_root / ts.strftime("%Y-%m-%d") / f"trivy-{host.hostname}-{seed:06d}-{run_id}.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(rep, separators=(",", ":")) + "\n", encoding="utf-8")
-            paths.append(str(path))
-    return paths
+            files.append((str(path), (json.dumps(rep, separators=(",", ":")) + "\n").encode("utf-8")))
+    # One small file per server and day: on a volume each file costs about 0.1 s, so write them at once.
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        return list(pool.map(lambda f: _utils.write_file(*f), files))

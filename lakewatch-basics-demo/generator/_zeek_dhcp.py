@@ -102,6 +102,7 @@ def _emit_leases(rng, window_start, t0, cast):
     return out
 
 
+@_utils.parallel_writes()
 def _write_jsonl_batch(events, out_root: Path, seed: int, run_id: str) -> list[str]:
     """Bucket by date and write one file per day."""
     by_date: dict[str, list[dict]] = {}
@@ -122,6 +123,8 @@ def generate(mode: str, t0: datetime, cast: "_s.Cast", target_events: int,
     ``target_events`` is accepted for signature parity with the other sources
     but ignored — DHCP volume is a function of the cast size and window length.
     """
+    if not _utils.first_shard():   # no background chunks: shard 0 writes the whole source
+        return []
     if not config.DHCP_ENABLED:
         return []
     rng = _utils.make_rng(seed * 1_000_003 + 4004)   # 4004 = OCSF DHCP class_uid

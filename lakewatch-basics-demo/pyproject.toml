@@ -1,0 +1,30 @@
+[project]
+name = "lakewatch-basics-demo"
+version = "0.1.0"
+description = "Standalone Lakewatch SOC demo: planted incidents, parsers, datasources, rules and hunts"
+requires-python = ">=3.11"
+dependencies = ["databricks-sdk>=0.162", "pyyaml"]
+
+[project.optional-dependencies]
+# The bundle venv: PyDABs and the Genie space mutator (databricks.yml, python.mutators).
+dev = ["pytest", "databricks-bundles==1.24.0", "pydabs-genie-agent-retarget==0.2.0"]
+
+[project.scripts]
+socdemo = "socdemo.cli:run"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/socdemo"]
+
+# Files the CLI reads at run time.
+[tool.hatch.build.targets.wheel.force-include]
+"parsers" = "socdemo/_data/parsers"
+"sql" = "socdemo/_data/sql"
+"rules" = "socdemo/_data/rules"
+"datasources.yaml" = "socdemo/_data/datasources.yaml"

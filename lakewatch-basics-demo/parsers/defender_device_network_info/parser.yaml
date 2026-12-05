@@ -1,0 +1,170 @@
+description: Device network adapter snapshots (DeviceNetworkInfo) from Microsoft Defender XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-DeviceNetworkInfo
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: DeviceId
+  type: STRING
+  path: properties.DeviceId
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: ReportId
+  type: BIGINT
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: NetworkAdapterName
+  type: STRING
+  path: properties.NetworkAdapterName
+  comment: Name of the network adapter on the device
+- name: NetworkAdapterType
+  type: STRING
+  path: properties.NetworkAdapterType
+- name: NetworkAdapterStatus
+  type: STRING
+  path: properties.NetworkAdapterStatus
+  comment: Current operational status of the network adapter
+- name: NetworkAdapterVendor
+  type: STRING
+  path: properties.NetworkAdapterVendor
+- name: TunnelType
+  type: STRING
+  path: properties.TunnelType
+- name: MacAddress
+  type: STRING
+  path: properties.MacAddress
+  comment: MAC address of the network adapter
+- name: IPv4Dhcp
+  type: STRING
+  path: properties.IPv4Dhcp
+- name: IPv6Dhcp
+  type: STRING
+  path: properties.IPv6Dhcp
+- name: IPAddresses
+  type: VARIANT
+  path: properties.IPAddresses
+- name: DnsAddresses
+  type: VARIANT
+  path: properties.DnsAddresses
+  comment: List of DNS servers configured on the device, separated by semicolons
+- name: DefaultGateways
+  type: VARIANT
+  path: properties.DefaultGateways
+- name: ConnectedNetworks
+  type: VARIANT
+  path: properties.ConnectedNetworks
+- name: MachineGroup
+  type: STRING
+  path: properties.MachineGroup
+  comment: Machine group used for role-based access control
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

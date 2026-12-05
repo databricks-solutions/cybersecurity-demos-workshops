@@ -1,0 +1,58 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: signin_without_mfa__entra
+description: 'Detects successful authentication events where MFA was not enforced or bypassed, indicating potential
+  credential misuse or legacy authentication protocol abuse. Source: {{schema}}.azure_signin.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+objective: 'Identify successful sign-in events from the internal network where multi-factor authentication was either
+  explicitly bypassed or not enforced. This may indicate abuse of legacy authentication protocols, conditional access
+  policy gaps, or credential replay attacks. Linked to security case: Successful Sign-Ins Bypassing MFA - Multiple
+  Users (Internal Network).'
+mitre:
+- taxonomy: Enterprise
+  tactic: Defense Evasion
+  technique_id: T1078
+  technique: Valid Accounts
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Sign-in without MFA for {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    src_ip: '{src_ip}'
+    country: '{country}'
+    app: '{app}'
+    auth_protocol: '{auth_protocol}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: signin_without_mfa
+  lw.source: entra
+  lw.source_table: '{{schema}}.azure_signin'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'entra' AS source,
+             userPrincipalName AS user_name, CAST(NULL AS STRING) AS user_domain, ipAddress AS src_ip,
+             CAST(NULL AS STRING) AS src_host, appDisplayName AS dst_host,
+             CASE WHEN statusErrorCode = 0 THEN 'Success' ELSE 'Failure' END AS status,
+             CASE WHEN isInteractive THEN 'Interactive' ELSE 'NonInteractive' END AS logon_type,
+             clientAppUsed AS auth_protocol, locationCountryOrRegion AS country, locationCity AS city,
+             CASE lower(properties:authenticationRequirement::string)
+               WHEN 'multifactorauthentication' THEN true WHEN 'singlefactorauthentication' THEN false END AS mfa,
+             appDisplayName AS app, category AS event_code, CAST(statusErrorCode AS STRING) AS failure_reason,
+             properties AS props
+      FROM `{{catalog}}`.`{{schema}}`.azure_signin
+      )
+      SELECT time, lw_id, source, user_name, src_ip, country, city, auth_protocol, app, mfa
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success' AND user_name IS NOT NULL
+        AND (mfa = false OR mfa IS NULL)

@@ -1,0 +1,57 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: excessive_failed_logins_per_user__entra
+description: 'Detects users with more than 5 failed authentication attempts from a single source IP in the last
+  hour, indicating potential brute force activity. Source: {{schema}}.azure_signin.'
+severity: Medium
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1110
+  technique: Brute Force
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: Excessive failed logins for {user_name} from {src_ip}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    failed_attempt_count: '{failed_attempt_count}'
+    first_attempt: '{first_attempt}'
+    hour_bucket: '{hour_bucket}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: excessive_failed_logins_per_user
+  lw.source: entra
+  lw.source_table: '{{schema}}.azure_signin'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'entra' AS source,
+             userPrincipalName AS user_name, CAST(NULL AS STRING) AS user_domain, ipAddress AS src_ip,
+             CAST(NULL AS STRING) AS src_host, appDisplayName AS dst_host,
+             CASE WHEN statusErrorCode = 0 THEN 'Success' ELSE 'Failure' END AS status,
+             CASE WHEN isInteractive THEN 'Interactive' ELSE 'NonInteractive' END AS logon_type,
+             clientAppUsed AS auth_protocol, locationCountryOrRegion AS country, locationCity AS city,
+             CASE lower(properties:authenticationRequirement::string)
+               WHEN 'multifactorauthentication' THEN true WHEN 'singlefactorauthentication' THEN false END AS mfa,
+             appDisplayName AS app, category AS event_code, CAST(statusErrorCode AS STRING) AS failure_reason,
+             properties AS props
+      FROM `{{catalog}}`.`{{schema}}`.azure_signin
+      )
+      SELECT user_name, src_ip, window(time, '1 hour').start AS hour_bucket, any_value(source) AS source, max(time) AS time, count(*) AS failed_attempt_count,
+             min(time) AS first_attempt
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND status = 'Failure' AND user_name IS NOT NULL
+      GROUP BY user_name, src_ip, window(time, '1 hour')
+      HAVING count(*) > 5

@@ -1,0 +1,273 @@
+description: 'CrowdStrike FDR process events: process start and end, injection, services, tokens, module
+  loads.'
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    in:
+    - SyntheticProcessRollup2
+    - ProcessRollup2
+    - CreateProcessArgs
+    - EndOfProcess
+    - ProcessInjection
+    - ProcessBlocked
+    - TerminateProcess
+    - ServiceStarted
+    - HostedServiceStarted
+    - HostedServiceStopped
+    - KernelServiceStarted
+    - PrivilegedProcessHandleFromUnsignedModule
+    - SuspiciousPrivilegedProcessHandle
+    - CreateService
+    - ServiceStopped
+    - ProcessSubstituteUser
+    - RemoteThreadCreate
+    - CreateThreadReflectiveDll
+    - ProcessTokenStolen
+    - SystemTokenStolen
+    - TokenImpersonated
+    - WmiCreateProcess
+    - FileWrittenAndExecutedInContainer
+    - RecentlyModifiedFileExecutedInContainer
+    - InjectedThread
+    - BrowserInjectedThread
+    - JavaInjectedThread
+    - DocumentProgramInjectedThread
+    - DllInjection
+    - CreateThreadKernelNoStartImage
+    - ImageHash
+    - ImageHashV6
+    - ClassifiedModuleLoad
+    - UnsignedModuleLoad
+    - ReflectiveDotnetModuleLoad
+    - CriticalEnvironmentVariableChanged
+    - MsiTransactionExecuted
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: CommandLine
+  type: STRING
+- name: ImageFileName
+  type: STRING
+- name: ProcessStartTime
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: SessionProcessId
+  type: BIGINT
+- name: TargetProcessId
+  type: BIGINT
+- name: UserName
+  type: STRING
+  observables:
+  - username
+- name: UserSid
+  type: STRING
+  observables:
+  - actor_id
+- name: UID
+  type: BIGINT
+- name: RawProcessId
+  type: BIGINT
+- name: ImageBaseName
+  type: STRING
+- name: ServiceDisplayName
+  type: STRING
+- name: TargetFileName
+  type: STRING
+- name: InjecteeImageFileName
+  type: STRING
+- name: ServiceImagePath
+  type: STRING
+- name: SHA256HashData
+  type: STRING
+  observables:
+  - hash
+- name: SHA1HashData
+  type: STRING
+  observables:
+  - hash
+- name: MD5HashData
+  type: STRING
+  observables:
+  - hash
+- name: AuthenticodeHashData
+  type: STRING
+  observables:
+  - hash
+- name: ModuleNativePath
+  type: STRING
+- name: ModuleILPath
+  type: STRING
+- name: AssemblyName
+  type: STRING
+- name: ParentProcessId
+  type: BIGINT
+- name: ParentBaseFileName
+  type: STRING
+- name: ParentCommandLine
+  type: STRING
+- name: ParentImageFileName
+  type: STRING
+- name: ParentOriginalFilename
+  type: STRING
+- name: InjectorImageFileName
+  type: STRING
+- name: SourceProcessId
+  type: BIGINT
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: LocalAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: IntegrityLevel
+  type: INT
+- name: OriginalFilename
+  type: STRING
+- name: ImageSubsystem
+  type: INT
+- name: DesiredAccess
+  type: INT
+- name: SuspiciousHandleOpenReason
+  type: INT
+- name: TargetIntegrityLevel
+  type: INT
+- name: SignInfoFlags
+  type: INT
+- name: ModuleLoadTelemetryClassification
+  type: INT
+- name: SignatureState
+  type: INT
+- name: SignatureErrorState
+  type: INT
+- name: ExtendedKeyUsages
+  type: INT
+- name: InjectedDll
+  type: STRING
+- name: InjectedThreadFlag
+  type: INT
+- name: SuspectAddress
+  type: STRING
+- name: EnvironmentVariableName
+  type: STRING
+- name: EnvironmentVariableValue
+  type: STRING
+- name: MsiProductCode
+  type: STRING
+- name: MsiTransactionType
+  type: INT
+- name: ProductName
+  type: STRING
+- name: ProductVersion
+  type: STRING
+- name: ProductManufacturer
+  type: STRING
+- name: ServiceObjectName
+  type: STRING
+- name: ServiceType
+  type: INT
+- name: ServiceStart
+  type: INT
+- name: ProcessEndTime
+  type: STRING
+  comment: Epoch seconds. STRING, because ProcessRollup2 sends ""; read it as timestamp_seconds(try_cast(ProcessEndTime
+    AS DOUBLE)).
+- name: ProcessGroupId
+  type: BIGINT
+- name: GID
+  type: BIGINT
+- name: LinkName
+  type: STRING
+- name: ProcessCreateFlags
+  type: BIGINT
+- name: AuthenticationId
+  type: BIGINT
+- name: ParentAuthenticationId
+  type: BIGINT
+- name: TokenType
+  type: INT
+- name: SessionId
+  type: INT
+- name: ImpersonatedUserName
+  type: STRING
+  observables:
+  - username
+- name: OriginalUserName
+  type: STRING
+  observables:
+  - username
+- name: OriginalUserSid
+  type: STRING
+  observables:
+  - actor_id
+- name: ModuleName
+  type: STRING
+- name: PatternId
+  type: INT
+- name: TargetAuthenticationId
+  type: BIGINT
+- name: ManagedPdbBuildPath
+  type: STRING
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

@@ -1,0 +1,56 @@
+description: Software vulnerabilities per device (DeviceTvmSoftwareVulnerabilities export, no envelope). The export
+  has no event time, so Lakewatch uses the ingestion time.
+fields:
+- name: raw_event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete source record, also the keys without a column of their own.
+- name: DeviceId
+  type: STRING
+  required: true
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: AadDeviceId
+  type: STRING
+  comment: Unique identifier for the device in Microsoft Entra ID
+- name: OSPlatform
+  type: STRING
+  comment: Operating system platform of the device
+- name: OSVersion
+  type: STRING
+  comment: Operating system version
+- name: OSArchitecture
+  type: STRING
+  comment: Architecture of the operating system
+- name: SoftwareVendor
+  type: STRING
+- name: SoftwareName
+  type: STRING
+- name: SoftwareVersion
+  type: STRING
+- name: CveId
+  type: STRING
+  required: true
+  observables:
+  - cve
+- name: VulnerabilitySeverityLevel
+  type: STRING
+- name: RecommendedSecurityUpdate
+  type: STRING
+- name: RecommendedSecurityUpdateId
+  type: STRING
+- name: CveTags
+  type: VARIANT
+- name: CveMitigationStatus
+  type: STRING
+time:
+  coalesce:
+  - path: Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+    - MMM d, yyyy h:mm:ss a

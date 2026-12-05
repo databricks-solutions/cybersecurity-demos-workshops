@@ -1,0 +1,68 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: anomalous_off_hours_login_rate__defender
+description: 'Fires when a user''s off-hours sign-in rate (HOUR UTC < 8 or >= 18 / total successful sign-ins, 14-day
+  rolling window) exceeds the p95 threshold computed dynamically across the eligible user population (min 5 sign-ins)
+  by at least 0.2 percentage points. This dual-gate (p95 + minimum deviation) reduces noise from users barely above
+  the statistical boundary. MITRE ATT&CK: T1078 – Valid Accounts. Source: {{schema}}.defender_device_events.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_HIGH
+mitre:
+- taxonomy: Enterprise
+  tactic: Initial Access
+  technique_id: T1078
+  technique: Valid Accounts
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Off-hours login rate for {user_name} above the 95th percentile
+  event_time_column: time
+  default_context: false
+  context:
+    total_signins: '{total_signins}'
+    offhours_signins: '{offhours_signins}'
+    offhours_rate: '{offhours_rate}'
+    p95_threshold: '{p95_threshold}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: anomalous_off_hours_login_rate
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             AccountName AS user_name, AccountDomain AS user_domain, RemoteIP AS src_ip,
+             RemoteDeviceName AS src_host, DeviceName AS dst_host,
+             CASE ActionType WHEN 'LogonSuccess' THEN 'Success' WHEN 'LogonFailed' THEN 'Failure' END AS status,
+             LogonType AS logon_type, Protocol AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, ActionType AS event_code, FailureReason AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceLogonEvents' AND ActionType IN ('LogonSuccess', 'LogonFailed')
+      ),
+      logins AS (
+        SELECT user_name, time FROM src
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 14 DAYS AND time < TIMERANGE_NOW()
+          AND status = 'Success' AND user_name IS NOT NULL AND user_name NOT LIKE '%$'
+      ),
+      per_user AS (
+        SELECT user_name, count(*) AS total_signins,
+               count_if(hour(time) < 8 OR hour(time) >= 18) AS offhours_signins,
+               count_if(hour(time) < 8 OR hour(time) >= 18) / count(*) AS offhours_rate,
+               max(time) AS time
+        FROM logins GROUP BY user_name HAVING count(*) >= 5
+      ),
+      population AS (SELECT percentile(offhours_rate, 0.95) AS p95_threshold FROM per_user)
+      SELECT u.user_name, u.time, u.total_signins, u.offhours_signins, round(u.offhours_rate, 4) AS offhours_rate,
+             round(p.p95_threshold, 4) AS p95_threshold, round(u.offhours_rate - p.p95_threshold, 4) AS rate_above_p95
+      FROM per_user u CROSS JOIN population p
+      WHERE u.offhours_rate > p.p95_threshold AND u.offhours_rate - p.p95_threshold > 0.002

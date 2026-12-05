@@ -1,0 +1,3300 @@
+{
+ "datasets": [
+  {
+   "name": "ds_days",
+   "displayName": "days",
+   "queryLines": [
+    "SELECT days FROM VALUES ('1'), ('7'), ('14') AS v(days)\n"
+   ]
+  },
+  {
+   "name": "ds_alerts",
+   "displayName": "alerts",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts)\n",
+    "SELECT a.alert_id, a.first_time, date(a.first_time) AS day, a.rule, a.base_rule, a.source, a.severity,\n",
+    "       a.summary, a.signals, array_join(a.hosts, ', ') AS hosts, array_join(a.users, ', ') AS users,\n",
+    "       IF(a.first_time > anchor.t - INTERVAL 24 HOURS, a.alert_id, NULL) AS last_24h,\n",
+    "       IF(a.severity IN ('Critical', 'High'), a.alert_id, NULL) AS critical_high\n",
+    "FROM alerts a CROSS JOIN anchor\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "ORDER BY a.first_time DESC\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_alert_entities",
+   "displayName": "alert_entities",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts)\n",
+    "SELECT h AS host, CAST(NULL AS STRING) AS user_name FROM alerts a CROSS JOIN anchor LATERAL VIEW explode(a.hosts) t AS h\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "UNION ALL\n",
+    "SELECT NULL, u FROM alerts a CROSS JOIN anchor LATERAL VIEW explode(a.users) t AS u\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_top_rules",
+   "displayName": "top_rules",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts)\n",
+    "SELECT a.rule, count(*) AS alerts\n",
+    "FROM alerts a CROSS JOIN anchor\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "GROUP BY a.rule\n",
+    "ORDER BY alerts DESC\n",
+    "LIMIT 10\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_alerts_by_tactic",
+   "displayName": "alerts_by_tactic",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts),\n",
+    "t AS (SELECT rule, explode_outer(tactic) AS tactic FROM rule_catalog)\n",
+    "SELECT coalesce(t.tactic, '(no tactic)') AS tactic, a.alert_id, a.severity\n",
+    "FROM alerts a CROSS JOIN anchor LEFT JOIN t ON t.rule = a.rule\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_rule_health",
+   "displayName": "rule_health",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts),\n",
+    "w AS (SELECT a.rule, count(*) AS alerts, max(a.first_time) AS last_alert\n",
+    "      FROM alerts a CROSS JOIN anchor WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT)) GROUP BY a.rule),\n",
+    "health AS (\n",
+    "  SELECT r.rule, r.base_rule, r.source, IF(r.enabled, 'enabled', 'disabled') AS state, r.severity,\n",
+    "         replace(r.fidelity, 'FIDELITY_', '') AS fidelity, array_join(r.tactic, ', ') AS tactics,\n",
+    "         coalesce(w.alerts, 0) AS alerts, round(coalesce(w.alerts, 0) / CAST(:days AS INT), 1) AS alerts_per_day,\n",
+    "         w.last_alert, r.enabled AND w.alerts IS NULL AS silent\n",
+    "  FROM rule_catalog r LEFT JOIN w ON w.rule = r.rule\n",
+    ")\n",
+    "SELECT * FROM health ORDER BY alerts DESC, rule\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_silent_rules",
+   "displayName": "silent_rules",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts),\n",
+    "w AS (SELECT a.rule, count(*) AS alerts, max(a.first_time) AS last_alert\n",
+    "      FROM alerts a CROSS JOIN anchor WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT)) GROUP BY a.rule),\n",
+    "health AS (\n",
+    "  SELECT r.rule, r.base_rule, r.source, IF(r.enabled, 'enabled', 'disabled') AS state, r.severity,\n",
+    "         replace(r.fidelity, 'FIDELITY_', '') AS fidelity, array_join(r.tactic, ', ') AS tactics,\n",
+    "         coalesce(w.alerts, 0) AS alerts, round(coalesce(w.alerts, 0) / CAST(:days AS INT), 1) AS alerts_per_day,\n",
+    "         w.last_alert, r.enabled AND w.alerts IS NULL AS silent\n",
+    "  FROM rule_catalog r LEFT JOIN w ON w.rule = r.rule\n",
+    ")\n",
+    "SELECT rule, severity, fidelity, tactics FROM health WHERE silent ORDER BY rule\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_noisy_rules",
+   "displayName": "noisy_rules",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts),\n",
+    "w AS (SELECT a.rule, count(*) AS alerts, max(a.first_time) AS last_alert\n",
+    "      FROM alerts a CROSS JOIN anchor WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT)) GROUP BY a.rule),\n",
+    "health AS (\n",
+    "  SELECT r.rule, r.base_rule, r.source, IF(r.enabled, 'enabled', 'disabled') AS state, r.severity,\n",
+    "         replace(r.fidelity, 'FIDELITY_', '') AS fidelity, array_join(r.tactic, ', ') AS tactics,\n",
+    "         coalesce(w.alerts, 0) AS alerts, round(coalesce(w.alerts, 0) / CAST(:days AS INT), 1) AS alerts_per_day,\n",
+    "         w.last_alert, r.enabled AND w.alerts IS NULL AS silent\n",
+    "  FROM rule_catalog r LEFT JOIN w ON w.rule = r.rule\n",
+    ")\n",
+    "SELECT rule, alerts_per_day FROM health WHERE alerts > 0 ORDER BY alerts_per_day DESC LIMIT 10\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_coverage",
+   "displayName": "coverage",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts),\n",
+    "w AS (SELECT a.rule, count(*) AS alerts, max(a.first_time) AS last_alert\n",
+    "      FROM alerts a CROSS JOIN anchor WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT)) GROUP BY a.rule),\n",
+    "health AS (\n",
+    "  SELECT r.rule, r.base_rule, r.source, IF(r.enabled, 'enabled', 'disabled') AS state, r.severity,\n",
+    "         replace(r.fidelity, 'FIDELITY_', '') AS fidelity, array_join(r.tactic, ', ') AS tactics,\n",
+    "         coalesce(w.alerts, 0) AS alerts, round(coalesce(w.alerts, 0) / CAST(:days AS INT), 1) AS alerts_per_day,\n",
+    "         w.last_alert, r.enabled AND w.alerts IS NULL AS silent\n",
+    "  FROM rule_catalog r LEFT JOIN w ON w.rule = r.rule\n",
+    "),\n",
+    "per_tactic AS (\n",
+    "  SELECT coalesce(t.tactic, '(no tactic)') AS tactic, h.rule, h.state = 'enabled' AS enabled, h.alerts > 0 AS fired\n",
+    "  FROM health h JOIN (SELECT rule, explode_outer(tactic) AS tactic FROM rule_catalog) t ON t.rule = h.rule\n",
+    ")\n",
+    "SELECT tactic, 'Enabled rules' AS kind, count_if(enabled) AS rules FROM per_tactic GROUP BY tactic\n",
+    "UNION ALL\n",
+    "SELECT tactic, 'Rules with alerts', count_if(enabled AND fired) FROM per_tactic GROUP BY tactic\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_rule_failures",
+   "displayName": "rule_failures",
+   "queryLines": [
+    "WITH newest AS (SELECT max(time) AS t FROM lakewatch_events)\n",
+    "SELECT l.time, l.short_name AS rule, l.summary, l.details\n",
+    "FROM lakewatch_events l CROSS JOIN newest\n",
+    "WHERE l.resource_type = 'Rule' AND l.time > newest.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "ORDER BY l.time DESC\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_alert_signals",
+   "displayName": "alert_signals",
+   "queryLines": [
+    "WITH pick AS (\n",
+    "  SELECT CASE WHEN lower(trim(:alert_id)) IN ('newest', '')\n",
+    "              THEN (SELECT max_by(alert_id, first_time) FROM alerts WHERE severity = 'Critical')\n",
+    "              ELSE trim(:alert_id) END AS id\n",
+    ")\n",
+    "SELECT DISTINCT s.time, s.rule, s.severity, s.summary, s.context, s.alert_id\n",
+    "FROM signals s JOIN pick ON s.alert_id = pick.id\n",
+    "ORDER BY s.time\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Alert ID",
+     "keyword": "alert_id",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "newest"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_entity_alerts",
+   "displayName": "entity_alerts",
+   "queryLines": [
+    "WITH anchor AS (SELECT max(first_time) AS t FROM alerts), e AS (SELECT lower(trim(:entity)) AS v)\n",
+    "SELECT a.first_time, a.rule, a.severity, a.summary, array_join(a.hosts, ', ') AS hosts,\n",
+    "       array_join(a.users, ', ') AS users, a.alert_id\n",
+    "FROM alerts a CROSS JOIN anchor CROSS JOIN e\n",
+    "WHERE a.first_time > anchor.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "  AND (array_contains(a.hosts, e.v) OR array_contains(a.users, e.v) OR contains(lower(a.summary), e.v)\n",
+    "       OR contains(lower(a.context), e.v))\n",
+    "ORDER BY a.first_time\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "displayName": "User, host or IP",
+     "keyword": "entity",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "alice.suspect"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_entity_logons",
+   "displayName": "entity_logons",
+   "queryLines": [
+    "WITH e AS (SELECT lower(trim(:entity)) AS v), newest AS (SELECT max(time) AS t FROM win_logons)\n",
+    "SELECT x.time, x.event, x.user_name, x.host, x.src_ip, x.src_workstation, x.logon_type, x.service_name\n",
+    "FROM win_logons x CROSS JOIN e CROSS JOIN newest\n",
+    "WHERE x.time > newest.t - make_interval(0, 0, 0, CAST(:days AS INT)) AND (x.user_name = e.v OR x.host = e.v OR x.src_ip = e.v OR lower(x.src_workstation) = e.v)\n",
+    "ORDER BY x.time DESC\n",
+    "LIMIT 1000\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "displayName": "User, host or IP",
+     "keyword": "entity",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "alice.suspect"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_entity_processes",
+   "displayName": "entity_processes",
+   "queryLines": [
+    "WITH e AS (SELECT lower(trim(:entity)) AS v), newest AS (SELECT max(time) AS t FROM sysmon_processes)\n",
+    "SELECT x.time, x.host, x.user_name, x.process_name, x.command_line, x.parent_image\n",
+    "FROM sysmon_processes x CROSS JOIN e CROSS JOIN newest\n",
+    "WHERE x.time > newest.t - make_interval(0, 0, 0, CAST(:days AS INT)) AND (x.user_name = e.v OR x.host = e.v)\n",
+    "ORDER BY x.time DESC\n",
+    "LIMIT 1000\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "displayName": "User, host or IP",
+     "keyword": "entity",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "alice.suspect"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_entity_account_changes",
+   "displayName": "entity_account_changes",
+   "queryLines": [
+    "WITH e AS (SELECT lower(trim(:entity)) AS v), newest AS (SELECT max(time) AS t FROM win_account_events)\n",
+    "SELECT x.time, x.host, x.action, x.actor, x.account, x.group_name\n",
+    "FROM win_account_events x CROSS JOIN e CROSS JOIN newest\n",
+    "WHERE x.time > newest.t - make_interval(0, 0, 0, CAST(:days AS INT)) AND (x.actor = e.v OR x.account = e.v OR x.host = e.v)\n",
+    "ORDER BY x.time DESC\n",
+    "LIMIT 1000\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "displayName": "User, host or IP",
+     "keyword": "entity",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "alice.suspect"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_source_volume",
+   "displayName": "source_volume",
+   "queryLines": [
+    "WITH newest AS (SELECT max(day) AS d FROM source_volume)\n",
+    "SELECT v.table_name, v.source, v.day, v.events\n",
+    "FROM source_volume v CROSS JOIN newest\n",
+    "WHERE v.day > date_sub(newest.d, CAST(:days AS INT))\n",
+    "ORDER BY v.day\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ds_freshness",
+   "displayName": "freshness",
+   "queryLines": [
+    "WITH d AS (SELECT source, day, sum(events) AS events, max(newest) AS newest FROM source_volume GROUP BY source, day),\n",
+    "s AS (SELECT source, max(newest) AS newest, max_by(events, day) AS events_newest_day FROM d GROUP BY source),\n",
+    "top AS (SELECT max(newest) AS n FROM s)\n",
+    "SELECT s.source, s.newest, s.events_newest_day,\n",
+    "       round((unix_timestamp(top.n) - unix_timestamp(s.newest)) / 3600, 1) AS hours_behind\n",
+    "FROM s CROSS JOIN top\n",
+    "ORDER BY hours_behind DESC, s.source\n"
+   ]
+  },
+  {
+   "name": "ds_datasource_events",
+   "displayName": "datasource_events",
+   "queryLines": [
+    "WITH newest AS (SELECT max(time) AS t FROM lakewatch_events)\n",
+    "SELECT l.time, l.short_name AS datasource, l.summary, l.details\n",
+    "FROM lakewatch_events l CROSS JOIN newest\n",
+    "WHERE l.resource_type = 'Datasource' AND l.time > newest.t - make_interval(0, 0, 0, CAST(:days AS INT))\n",
+    "ORDER BY l.time DESC\n"
+   ],
+   "parameters": [
+    {
+     "displayName": "Days",
+     "keyword": "days",
+     "dataType": "STRING",
+     "defaultSelection": {
+      "values": {
+       "dataType": "STRING",
+       "values": [
+        {
+         "value": "7"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "overview",
+   "displayName": "Overview",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "days_ov_title",
+      "queries": [
+       {
+        "name": "q_values",
+        "query": {
+         "datasetName": "ds_days",
+         "fields": [
+          {
+           "name": "days",
+           "expression": "`days`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_alert_entities",
+        "query": {
+         "datasetName": "ds_alert_entities",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_alerts",
+        "query": {
+         "datasetName": "ds_alerts",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_alerts_by_tactic",
+        "query": {
+         "datasetName": "ds_alerts_by_tactic",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_top_rules",
+        "query": {
+         "datasetName": "ds_top_rules",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "days",
+          "displayName": "Days",
+          "queryName": "q_values"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_alert_entities"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_alerts"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_alerts_by_tactic"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_top_rules"
+         }
+        ]
+       },
+       "selection": {
+        "defaultSelection": {
+         "values": {
+          "dataType": "STRING",
+          "values": [
+           {
+            "value": "7"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Days",
+        "showDescription": true,
+        "description": "Counted back from the newest data"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "ov_title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "## SOC demo operations: overview\n",
+        "\n",
+        "Alerts of the demo rules in the last days of data. One alert can have several signals; the counts are alerts."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "ov_hint",
+      "multilineTextboxSpec": {
+       "lines": [
+        "**How to read this page.** Look at the trend first: a day with many more alerts than the others needs an explanation. Then look at the top rules: a few rules often make most of the work for the team."
+       ]
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 9,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_24h",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(last_24h)",
+           "expression": "COUNT(DISTINCT `last_24h`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(last_24h)",
+         "displayName": "Alerts, last 24 hours"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts, last 24 hours"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_window",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(alert_id)",
+           "expression": "COUNT(DISTINCT `alert_id`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(alert_id)",
+         "displayName": "Alerts in the window"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts in the window"
+       }
+      }
+     },
+     "position": {
+      "x": 2,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_crit_high",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(critical_high)",
+           "expression": "COUNT(DISTINCT `critical_high`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(critical_high)",
+         "displayName": "Critical and High"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Critical and High"
+       }
+      }
+     },
+     "position": {
+      "x": 4,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_rules",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(rule)",
+           "expression": "COUNT(DISTINCT `rule`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(rule)",
+         "displayName": "Rules with alerts"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Rules with alerts"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_hosts",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alert_entities",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(host)",
+           "expression": "COUNT(DISTINCT `host`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(host)",
+         "displayName": "Hosts in alerts"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Hosts in alerts"
+       }
+      }
+     },
+     "position": {
+      "x": 8,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "kpi_users",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alert_entities",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "countdistinct(user_name)",
+           "expression": "COUNT(DISTINCT `user_name`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "countdistinct(user_name)",
+         "displayName": "Users in alerts"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Users in alerts"
+       }
+      }
+     },
+     "position": {
+      "x": 10,
+      "y": 4,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "alerts_per_day",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "day",
+           "expression": "`day`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "countdistinct(alert_id)",
+           "expression": "COUNT(DISTINCT `alert_id`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "day",
+         "displayName": "Day",
+         "scale": {
+          "type": "temporal"
+         }
+        },
+        "y": {
+         "fieldName": "countdistinct(alert_id)",
+         "displayName": "Alerts",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "color": {
+         "fieldName": "severity",
+         "displayName": "Severity",
+         "scale": {
+          "type": "categorical",
+          "mappings": [
+           {
+            "value": "Critical",
+            "color": "#B42318"
+           },
+           {
+            "value": "High",
+            "color": "#E8590C"
+           },
+           {
+            "value": "Medium",
+            "color": "#F2B705"
+           },
+           {
+            "value": "Low",
+            "color": "#4C8BF5"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts per day, by severity"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 7,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "top_rules",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_top_rules",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "sum(alerts)",
+           "expression": "SUM(`alerts`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "sum(alerts)",
+         "displayName": "Alerts",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "y": {
+         "fieldName": "rule",
+         "displayName": "Rule",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "x-reversed"
+          }
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Top 10 rules by alerts"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 7,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "alerts_by_tactic",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts_by_tactic",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "tactic",
+           "expression": "`tactic`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "countdistinct(alert_id)",
+           "expression": "COUNT(DISTINCT `alert_id`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "tactic",
+         "displayName": "Tactic",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "y-reversed"
+          }
+         }
+        },
+        "y": {
+         "fieldName": "countdistinct(alert_id)",
+         "displayName": "Alerts",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "color": {
+         "fieldName": "severity",
+         "displayName": "Severity",
+         "scale": {
+          "type": "categorical",
+          "mappings": [
+           {
+            "value": "Critical",
+            "color": "#B42318"
+           },
+           {
+            "value": "High",
+            "color": "#E8590C"
+           },
+           {
+            "value": "Medium",
+            "color": "#F2B705"
+           },
+           {
+            "value": "Low",
+            "color": "#4C8BF5"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts by MITRE ATT&CK tactic",
+        "showDescription": true,
+        "description": "An alert of a rule with two tactics counts in both"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 13,
+      "width": 12,
+      "height": 6
+     }
+    }
+   ]
+  },
+  {
+   "name": "detections",
+   "displayName": "Detection health",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "days_det_title",
+      "queries": [
+       {
+        "name": "q_values",
+        "query": {
+         "datasetName": "ds_days",
+         "fields": [
+          {
+           "name": "days",
+           "expression": "`days`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_coverage",
+        "query": {
+         "datasetName": "ds_coverage",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_noisy_rules",
+        "query": {
+         "datasetName": "ds_noisy_rules",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_rule_failures",
+        "query": {
+         "datasetName": "ds_rule_failures",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_rule_health",
+        "query": {
+         "datasetName": "ds_rule_health",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_silent_rules",
+        "query": {
+         "datasetName": "ds_silent_rules",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "days",
+          "displayName": "Days",
+          "queryName": "q_values"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_coverage"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_noisy_rules"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_rule_failures"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_rule_health"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_silent_rules"
+         }
+        ]
+       },
+       "selection": {
+        "defaultSelection": {
+         "values": {
+          "dataType": "STRING",
+          "values": [
+           {
+            "value": "7"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Days",
+        "showDescription": true,
+        "description": "Counted back from the newest data"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "det_title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "## Detection health\n",
+        "\n",
+        "Which rules make the most work, which enabled rules never fire, and how the rules cover the MITRE ATT&CK tactics."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "det_hint",
+      "multilineTextboxSpec": {
+       "lines": [
+        "A quiet rule is not always a bad rule: the data may have no such activity. `rules/REVIEW.md` in the repository gives the reason for each quiet rule."
+       ]
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 9,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "noisy_rules",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_noisy_rules",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "sum(alerts_per_day)",
+           "expression": "SUM(`alerts_per_day`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "sum(alerts_per_day)",
+         "displayName": "Alerts per day",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "y": {
+         "fieldName": "rule",
+         "displayName": "Rule",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "x-reversed"
+          }
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Noisiest rules (alerts per day)",
+        "showDescription": true,
+        "description": "Candidates for tuning: a high rate with few true positives"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 4,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "coverage",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_coverage",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "tactic",
+           "expression": "`tactic`"
+          },
+          {
+           "name": "kind",
+           "expression": "`kind`"
+          },
+          {
+           "name": "sum(rules)",
+           "expression": "SUM(`rules`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "tactic",
+         "displayName": "Tactic",
+         "scale": {
+          "type": "categorical"
+         }
+        },
+        "y": {
+         "fieldName": "sum(rules)",
+         "displayName": "Rules",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "color": {
+         "fieldName": "kind",
+         "displayName": "Rules",
+         "scale": {
+          "type": "categorical",
+          "mappings": [
+           {
+            "value": "Enabled rules",
+            "color": "#8A939B"
+           },
+           {
+            "value": "Rules with alerts",
+            "color": "#0072B2"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Coverage per tactic",
+        "showDescription": true,
+        "description": "Enabled rules, and the enabled rules that raised alerts in the window"
+       },
+       "mark": {
+        "layout": "group"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 4,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "silent_rules",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_silent_rules",
+         "fields": [
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "fidelity",
+           "expression": "`fidelity`"
+          },
+          {
+           "name": "tactics",
+           "expression": "`tactics`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "Severity"
+         },
+         {
+          "fieldName": "fidelity",
+          "displayName": "Fidelity"
+         },
+         {
+          "fieldName": "tactics",
+          "displayName": "Tactics"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Enabled, but no alerts in the window"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "rule_failures",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_rule_failures",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "details",
+           "expression": "`details`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "summary",
+          "displayName": "Summary"
+         },
+         {
+          "fieldName": "details",
+          "displayName": "Details"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Failed rule runs",
+        "showDescription": true,
+        "description": "Lakewatch system events of the demo rules"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 10,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "rule_table",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_rule_health",
+         "fields": [
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "state",
+           "expression": "`state`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "fidelity",
+           "expression": "`fidelity`"
+          },
+          {
+           "name": "tactics",
+           "expression": "`tactics`"
+          },
+          {
+           "name": "alerts",
+           "expression": "`alerts`"
+          },
+          {
+           "name": "alerts_per_day",
+           "expression": "`alerts_per_day`"
+          },
+          {
+           "name": "last_alert",
+           "expression": "`last_alert`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "state",
+          "displayName": "State"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "Severity"
+         },
+         {
+          "fieldName": "fidelity",
+          "displayName": "Fidelity"
+         },
+         {
+          "fieldName": "tactics",
+          "displayName": "Tactics"
+         },
+         {
+          "fieldName": "alerts",
+          "displayName": "Alerts"
+         },
+         {
+          "fieldName": "alerts_per_day",
+          "displayName": "Alerts per day"
+         },
+         {
+          "fieldName": "last_alert",
+          "displayName": "Last alert"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "All rules"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 16,
+      "width": 12,
+      "height": 8
+     }
+    }
+   ]
+  },
+  {
+   "name": "triage",
+   "displayName": "Triage",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "days_tri_title",
+      "queries": [
+       {
+        "name": "q_values",
+        "query": {
+         "datasetName": "ds_days",
+         "fields": [
+          {
+           "name": "days",
+           "expression": "`days`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_alerts",
+        "query": {
+         "datasetName": "ds_alerts",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "days",
+          "displayName": "Days",
+          "queryName": "q_values"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_alerts"
+         }
+        ]
+       },
+       "selection": {
+        "defaultSelection": {
+         "values": {
+          "dataType": "STRING",
+          "values": [
+           {
+            "value": "7"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Days",
+        "showDescription": true,
+        "description": "Counted back from the newest data"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "## Triage\n",
+        "\n",
+        "The alert queue, newest first. Filter by severity, rule or source, then copy an alert ID into the box below to see its signals."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_severity",
+      "queries": [
+       {
+        "name": "q_field",
+        "query": {
+         "datasetName": "ds_alerts",
+         "fields": [
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-multi-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "severity",
+          "displayName": "Severity",
+          "queryName": "q_field"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Severity"
+       }
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_rule",
+      "queries": [
+       {
+        "name": "q_field",
+        "query": {
+         "datasetName": "ds_alerts",
+         "fields": [
+          {
+           "name": "base_rule",
+           "expression": "`base_rule`"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-multi-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "base_rule",
+          "displayName": "Rule",
+          "queryName": "q_field"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Rule"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_source",
+      "queries": [
+       {
+        "name": "q_field",
+        "query": {
+         "datasetName": "ds_alerts",
+         "fields": [
+          {
+           "name": "source",
+           "expression": "`source`"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-multi-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "source",
+          "displayName": "Source",
+          "queryName": "q_field"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Source"
+       }
+      }
+     },
+     "position": {
+      "x": 9,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "alert_queue",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alerts",
+         "fields": [
+          {
+           "name": "first_time",
+           "expression": "`first_time`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "hosts",
+           "expression": "`hosts`"
+          },
+          {
+           "name": "users",
+           "expression": "`users`"
+          },
+          {
+           "name": "signals",
+           "expression": "`signals`"
+          },
+          {
+           "name": "alert_id",
+           "expression": "`alert_id`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "first_time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "Severity"
+         },
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "summary",
+          "displayName": "Summary"
+         },
+         {
+          "fieldName": "hosts",
+          "displayName": "Hosts"
+         },
+         {
+          "fieldName": "users",
+          "displayName": "Users"
+         },
+         {
+          "fieldName": "signals",
+          "displayName": "Signals"
+         },
+         {
+          "fieldName": "alert_id",
+          "displayName": "Alert ID"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alert queue"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 4,
+      "width": 12,
+      "height": 9
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_alert",
+      "queries": [
+       {
+        "name": "q_ds_alert_signals",
+        "query": {
+         "datasetName": "ds_alert_signals",
+         "parameters": [
+          {
+           "name": "alert_id",
+           "keyword": "alert_id"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-text-entry",
+       "encodings": {
+        "fields": [
+         {
+          "parameterName": "alert_id",
+          "queryName": "q_ds_alert_signals"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alert ID",
+        "showDescription": true,
+        "description": "An alert ID from the queue; 'newest' = the newest Critical alert"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 13,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "tri_hint",
+      "multilineTextboxSpec": {
+       "lines": [
+        "The signals of one alert, with the context that the rule wrote. The context has the values to search for in the next step (an IP, a host, a file hash)."
+       ]
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 13,
+      "width": 9,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "alert_signals",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_alert_signals",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "context",
+           "expression": "`context`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "Severity"
+         },
+         {
+          "fieldName": "summary",
+          "displayName": "Summary"
+         },
+         {
+          "fieldName": "context",
+          "displayName": "Context"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Signals of the alert"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 15,
+      "width": 12,
+      "height": 6
+     }
+    }
+   ]
+  },
+  {
+   "name": "entity",
+   "displayName": "Entity investigation",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "days_ent_title",
+      "queries": [
+       {
+        "name": "q_values",
+        "query": {
+         "datasetName": "ds_days",
+         "fields": [
+          {
+           "name": "days",
+           "expression": "`days`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_account_changes",
+        "query": {
+         "datasetName": "ds_entity_account_changes",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_alerts",
+        "query": {
+         "datasetName": "ds_entity_alerts",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_logons",
+        "query": {
+         "datasetName": "ds_entity_logons",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_processes",
+        "query": {
+         "datasetName": "ds_entity_processes",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "days",
+          "displayName": "Days",
+          "queryName": "q_values"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_entity_account_changes"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_entity_alerts"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_entity_logons"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_entity_processes"
+         }
+        ]
+       },
+       "selection": {
+        "defaultSelection": {
+         "values": {
+          "dataType": "STRING",
+          "values": [
+           {
+            "value": "7"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Days",
+        "showDescription": true,
+        "description": "Counted back from the newest data"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "## Entity investigation\n",
+        "\n",
+        "Everything about one user, host or IP: the alerts that name it, and its raw activity in the Windows logs."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_entity",
+      "queries": [
+       {
+        "name": "q_ds_entity_account_changes",
+        "query": {
+         "datasetName": "ds_entity_account_changes",
+         "parameters": [
+          {
+           "name": "entity",
+           "keyword": "entity"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_alerts",
+        "query": {
+         "datasetName": "ds_entity_alerts",
+         "parameters": [
+          {
+           "name": "entity",
+           "keyword": "entity"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_logons",
+        "query": {
+         "datasetName": "ds_entity_logons",
+         "parameters": [
+          {
+           "name": "entity",
+           "keyword": "entity"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_entity_processes",
+        "query": {
+         "datasetName": "ds_entity_processes",
+         "parameters": [
+          {
+           "name": "entity",
+           "keyword": "entity"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-text-entry",
+       "encodings": {
+        "fields": [
+         {
+          "parameterName": "entity",
+          "queryName": "q_ds_entity_account_changes"
+         },
+         {
+          "parameterName": "entity",
+          "queryName": "q_ds_entity_alerts"
+         },
+         {
+          "parameterName": "entity",
+          "queryName": "q_ds_entity_logons"
+         },
+         {
+          "parameterName": "entity",
+          "queryName": "q_ds_entity_processes"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "User, host or IP",
+        "showDescription": true,
+        "description": "For example alice.suspect, srv-sql-01 or an IP address"
+       }
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_hint",
+      "multilineTextboxSpec": {
+       "lines": [
+        "Start with **alice.suspect**: a Tor sign-in, encoded PowerShell, a pivot from srv-sql-01 to the domain controller. Then type a host from the alerts, for example srv-sql-01."
+       ]
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 2,
+      "width": 6,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "entity_timeline",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_entity_alerts",
+         "fields": [
+          {
+           "name": "first_time",
+           "expression": "`first_time`"
+          },
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "hosts",
+           "expression": "`hosts`"
+          },
+          {
+           "name": "users",
+           "expression": "`users`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 1,
+       "widgetType": "custom-vega-viz",
+       "jsonSpec": {
+        "type": "vega-lite",
+        "spec": "{\"$schema\": \"https://vega.github.io/schema/vega-lite/v5.json\", \"width\": \"container\", \"height\": \"container\", \"config\": {\"autosize\": {\"type\": \"fit\", \"contains\": \"padding\"}}, \"data\": {\"name\": \"databricks_query\"}, \"mark\": {\"type\": \"point\", \"filled\": true, \"size\": 160, \"opacity\": 0.9, \"stroke\": \"#11171C\", \"strokeWidth\": 0.5}, \"encoding\": {\"x\": {\"field\": \"first_time\", \"type\": \"temporal\", \"title\": null, \"scale\": {\"padding\": 16}, \"axis\": {\"format\": \"%b %d %H:%M\", \"labelAngle\": 0}}, \"y\": {\"field\": \"rule\", \"type\": \"nominal\", \"title\": null, \"sort\": {\"field\": \"first_time\", \"op\": \"min\"}, \"axis\": {\"labelLimit\": 320}}, \"color\": {\"field\": \"severity\", \"type\": \"nominal\", \"title\": \"Severity\", \"scale\": {\"domain\": [\"Critical\", \"High\", \"Medium\", \"Low\"], \"range\": [\"#B42318\", \"#E8590C\", \"#F2B705\", \"#4C8BF5\"]}}, \"tooltip\": [{\"field\": \"rule\", \"title\": \"Rule\"}, {\"field\": \"severity\", \"title\": \"Severity\"}, {\"field\": \"first_time\", \"type\": \"temporal\", \"format\": \"%b %d %H:%M:%S\", \"title\": \"Time\"}, {\"field\": \"summary\", \"title\": \"Summary\"}, {\"field\": \"hosts\", \"title\": \"Hosts\"}, {\"field\": \"users\", \"title\": \"Users\"}]}}"
+       },
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "first_time"
+         },
+         {
+          "fieldName": "rule"
+         },
+         {
+          "fieldName": "severity"
+         },
+         {
+          "fieldName": "summary"
+         },
+         {
+          "fieldName": "hosts"
+         },
+         {
+          "fieldName": "users"
+         }
+        ]
+       },
+       "data": {
+        "queryName": "main_query"
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts about this entity, in time order",
+        "showDescription": true,
+        "description": "One row per rule; color = severity. Times are in your browser's time zone"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 4,
+      "width": 12,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_alerts",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_entity_alerts",
+         "fields": [
+          {
+           "name": "first_time",
+           "expression": "`first_time`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "rule",
+           "expression": "`rule`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "hosts",
+           "expression": "`hosts`"
+          },
+          {
+           "name": "users",
+           "expression": "`users`"
+          },
+          {
+           "name": "alert_id",
+           "expression": "`alert_id`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "first_time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "Severity"
+         },
+         {
+          "fieldName": "rule",
+          "displayName": "Rule"
+         },
+         {
+          "fieldName": "summary",
+          "displayName": "Summary"
+         },
+         {
+          "fieldName": "hosts",
+          "displayName": "Hosts"
+         },
+         {
+          "fieldName": "users",
+          "displayName": "Users"
+         },
+         {
+          "fieldName": "alert_id",
+          "displayName": "Alert ID"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Alerts"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 12,
+      "height": 5
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_logons",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_entity_logons",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "event",
+           "expression": "`event`"
+          },
+          {
+           "name": "user_name",
+           "expression": "`user_name`"
+          },
+          {
+           "name": "host",
+           "expression": "`host`"
+          },
+          {
+           "name": "src_ip",
+           "expression": "`src_ip`"
+          },
+          {
+           "name": "src_workstation",
+           "expression": "`src_workstation`"
+          },
+          {
+           "name": "logon_type",
+           "expression": "`logon_type`"
+          },
+          {
+           "name": "service_name",
+           "expression": "`service_name`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "event",
+          "displayName": "Event"
+         },
+         {
+          "fieldName": "user_name",
+          "displayName": "User"
+         },
+         {
+          "fieldName": "host",
+          "displayName": "Host"
+         },
+         {
+          "fieldName": "src_ip",
+          "displayName": "Source IP"
+         },
+         {
+          "fieldName": "src_workstation",
+          "displayName": "Source host"
+         },
+         {
+          "fieldName": "logon_type",
+          "displayName": "Logon type"
+         },
+         {
+          "fieldName": "service_name",
+          "displayName": "Service"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Windows logons and Kerberos tickets",
+        "showDescription": true,
+        "description": "Newest first, at most 1,000 rows"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 15,
+      "width": 12,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_processes",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_entity_processes",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "host",
+           "expression": "`host`"
+          },
+          {
+           "name": "user_name",
+           "expression": "`user_name`"
+          },
+          {
+           "name": "process_name",
+           "expression": "`process_name`"
+          },
+          {
+           "name": "command_line",
+           "expression": "`command_line`"
+          },
+          {
+           "name": "parent_image",
+           "expression": "`parent_image`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "host",
+          "displayName": "Host"
+         },
+         {
+          "fieldName": "user_name",
+          "displayName": "User"
+         },
+         {
+          "fieldName": "process_name",
+          "displayName": "Process"
+         },
+         {
+          "fieldName": "command_line",
+          "displayName": "Command line"
+         },
+         {
+          "fieldName": "parent_image",
+          "displayName": "Parent"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Processes (Sysmon)"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 21,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "ent_accounts",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_entity_account_changes",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "host",
+           "expression": "`host`"
+          },
+          {
+           "name": "action",
+           "expression": "`action`"
+          },
+          {
+           "name": "actor",
+           "expression": "`actor`"
+          },
+          {
+           "name": "account",
+           "expression": "`account`"
+          },
+          {
+           "name": "group_name",
+           "expression": "`group_name`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "host",
+          "displayName": "Host"
+         },
+         {
+          "fieldName": "action",
+          "displayName": "Action"
+         },
+         {
+          "fieldName": "actor",
+          "displayName": "By"
+         },
+         {
+          "fieldName": "account",
+          "displayName": "Account"
+         },
+         {
+          "fieldName": "group_name",
+          "displayName": "Group"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Account and group changes"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 21,
+      "width": 6,
+      "height": 6
+     }
+    }
+   ]
+  },
+  {
+   "name": "data",
+   "displayName": "Data health",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layoutVersion": "GRID_V1",
+   "layout": [
+    {
+     "widget": {
+      "name": "days_data_title",
+      "queries": [
+       {
+        "name": "q_values",
+        "query": {
+         "datasetName": "ds_days",
+         "fields": [
+          {
+           "name": "days",
+           "expression": "`days`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_datasource_events",
+        "query": {
+         "datasetName": "ds_datasource_events",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_ds_source_volume",
+        "query": {
+         "datasetName": "ds_source_volume",
+         "parameters": [
+          {
+           "name": "days",
+           "keyword": "days"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "filter-single-select",
+       "encodings": {
+        "fields": [
+         {
+          "fieldName": "days",
+          "displayName": "Days",
+          "queryName": "q_values"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_datasource_events"
+         },
+         {
+          "parameterName": "days",
+          "queryName": "q_ds_source_volume"
+         }
+        ]
+       },
+       "selection": {
+        "defaultSelection": {
+         "values": {
+          "dataType": "STRING",
+          "values": [
+           {
+            "value": "7"
+           }
+          ]
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Days",
+        "showDescription": true,
+        "description": "Counted back from the newest data"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "data_title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "## Data health\n",
+        "\n",
+        "Is every source still sending data? Events per source and day, and how far each source is behind the newest one."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "data_hint",
+      "multilineTextboxSpec": {
+       "lines": [
+        "The numbers are refreshed once a day, after the ingestion. A source that is many hours behind the others, or a day with no events, points to a broken source."
+       ]
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 9,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "events_per_day",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_source_volume",
+         "disaggregated": false,
+         "fields": [
+          {
+           "name": "day",
+           "expression": "`day`"
+          },
+          {
+           "name": "source",
+           "expression": "`source`"
+          },
+          {
+           "name": "sum(events)",
+           "expression": "SUM(`events`)"
+          }
+         ]
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "day",
+         "displayName": "Day",
+         "scale": {
+          "type": "temporal"
+         }
+        },
+        "y": {
+         "fieldName": "sum(events)",
+         "displayName": "Events",
+         "scale": {
+          "type": "quantitative"
+         }
+        },
+        "color": {
+         "fieldName": "source",
+         "displayName": "Source",
+         "scale": {
+          "type": "categorical"
+         }
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Events per day, by source"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 4,
+      "width": 12,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "freshness",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_freshness",
+         "fields": [
+          {
+           "name": "source",
+           "expression": "`source`"
+          },
+          {
+           "name": "newest",
+           "expression": "`newest`"
+          },
+          {
+           "name": "hours_behind",
+           "expression": "`hours_behind`"
+          },
+          {
+           "name": "events_newest_day",
+           "expression": "`events_newest_day`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "source",
+          "displayName": "Source"
+         },
+         {
+          "fieldName": "newest",
+          "displayName": "Newest event"
+         },
+         {
+          "fieldName": "hours_behind",
+          "displayName": "Hours behind"
+         },
+         {
+          "fieldName": "events_newest_day",
+          "displayName": "Events on its newest day"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Freshness per source",
+        "showDescription": true,
+        "description": "Hours behind the newest source"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 6,
+      "height": 7
+     }
+    },
+    {
+     "widget": {
+      "name": "datasource_events",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ds_datasource_events",
+         "fields": [
+          {
+           "name": "time",
+           "expression": "`time`"
+          },
+          {
+           "name": "datasource",
+           "expression": "`datasource`"
+          },
+          {
+           "name": "summary",
+           "expression": "`summary`"
+          },
+          {
+           "name": "details",
+           "expression": "`details`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "time",
+          "displayName": "Time"
+         },
+         {
+          "fieldName": "datasource",
+          "displayName": "Datasource"
+         },
+         {
+          "fieldName": "summary",
+          "displayName": "Summary"
+         },
+         {
+          "fieldName": "details",
+          "displayName": "Details"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Datasource events",
+        "showDescription": true,
+        "description": "Unmatched records and failed ingestion runs"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 10,
+      "width": 6,
+      "height": 7
+     }
+    }
+   ]
+  }
+ ],
+ "uiSettings": {
+  "theme": {
+   "canvasBackgroundColor": {
+    "light": "#FCFCFC",
+    "dark": "#1F272D"
+   },
+   "widgetBackgroundColor": {
+    "light": "#FFFFFF",
+    "dark": "#11171C"
+   },
+   "widgetBorderColor": {
+    "light": "#FFFFFF",
+    "dark": "#11171C"
+   },
+   "fontColor": {
+    "light": "#11171C",
+    "dark": "#E8ECF0"
+   },
+   "selectionColor": {
+    "light": "#2272B4",
+    "dark": "#8ACAFF"
+   },
+   "visualizationColors": [
+    "#0072B2",
+    "#E69F00",
+    "#009E73",
+    "#CC79A7",
+    "#56B4E9",
+    "#D55E00",
+    "#5B3A8C",
+    "#8A939B"
+   ],
+   "widgetHeaderAlignment": "LEFT"
+  }
+ }
+}

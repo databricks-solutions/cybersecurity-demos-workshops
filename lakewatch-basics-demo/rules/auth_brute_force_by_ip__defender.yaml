@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: auth_brute_force_by_ip__defender
+description: 'Fires when one source IP has more than 200 failed authentications in the last 27 hours (the daily
+  run window), which can be a brute-force attack. Service accounts (svc-*, service-*, system*) and machine accounts
+  (ending in $) are excluded. Source: {{schema}}.defender_device_events.'
+severity: High
+category: Statistical
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1110
+  technique: Brute Force
+  sub_technique_id: T1110.001
+  sub_technique: Password Guessing
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Brute force from {src_ip}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    failed_login_count: '{failed_login_count}'
+    targeted_users: '{targeted_users}'
+    sample_users: '{sample_users}'
+    first_attempt: '{first_attempt}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: auth_brute_force_by_ip
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             AccountName AS user_name, AccountDomain AS user_domain, RemoteIP AS src_ip,
+             RemoteDeviceName AS src_host, DeviceName AS dst_host,
+             CASE ActionType WHEN 'LogonSuccess' THEN 'Success' WHEN 'LogonFailed' THEN 'Failure' END AS status,
+             LogonType AS logon_type, Protocol AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, ActionType AS event_code, FailureReason AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceLogonEvents' AND ActionType IN ('LogonSuccess', 'LogonFailed')
+      )
+      SELECT src_ip, any_value(source) AS source, max(time) AS time, count(*) AS failed_login_count,
+             count(DISTINCT user_name) AS targeted_users, array_join(slice(collect_set(user_name), 1, 20), ', ') AS sample_users,
+             min(time) AS first_attempt
+      FROM src
+      WHERE time >= TIMERANGE_NOW() - INTERVAL 27 HOURS AND time < TIMERANGE_NOW()
+        AND status = 'Failure' AND src_ip IS NOT NULL AND user_name IS NOT NULL
+        AND lower(user_name) NOT LIKE 'svc-%' AND lower(user_name) NOT LIKE 'service-%' AND lower(user_name) NOT LIKE 'system%' AND user_name NOT LIKE '%$'
+      GROUP BY src_ip
+      HAVING count(*) > 200

@@ -1,0 +1,72 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: login_from_unseen_country__entra
+description: 'Detects user accounts signing in from a country they have never used before, indicating potential
+  account compromise via stolen credentials or session tokens. Source: {{schema}}.azure_signin.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+objective: Identifies successful authentication events from geographic locations not previously associated with
+  a user account. This detects compromised accounts being used from foreign infrastructure (e.g., VPNs, Tor exit
+  nodes, or adversary-controlled hosts in other countries). Excludes new accounts with less than 7 days of history
+  to reduce false positives.
+mitre:
+- taxonomy: Enterprise
+  tactic: Initial Access
+  technique_id: T1078
+  technique: Valid Accounts
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Login from new country {new_country} for {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    city: '{city}'
+    src_ip: '{src_ip}'
+    target_service: '{target_service}'
+    baseline_countries: '{baseline_countries}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: login_from_unseen_country
+  lw.source: entra
+  lw.source_table: '{{schema}}.azure_signin'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'entra' AS source,
+             userPrincipalName AS user_name, CAST(NULL AS STRING) AS user_domain, ipAddress AS src_ip,
+             CAST(NULL AS STRING) AS src_host, appDisplayName AS dst_host,
+             CASE WHEN statusErrorCode = 0 THEN 'Success' ELSE 'Failure' END AS status,
+             CASE WHEN isInteractive THEN 'Interactive' ELSE 'NonInteractive' END AS logon_type,
+             clientAppUsed AS auth_protocol, locationCountryOrRegion AS country, locationCity AS city,
+             CASE lower(properties:authenticationRequirement::string)
+               WHEN 'multifactorauthentication' THEN true WHEN 'singlefactorauthentication' THEN false END AS mfa,
+             appDisplayName AS app, category AS event_code, CAST(statusErrorCode AS STRING) AS failure_reason,
+             properties AS props
+      FROM `{{catalog}}`.`{{schema}}`.azure_signin
+      ),
+      success AS (
+        SELECT time, lw_id, user_name, country, city, src_ip, dst_host
+        FROM src WHERE status = 'Success' AND user_name IS NOT NULL AND country IS NOT NULL AND country <> ''
+      ),
+      current_window AS (SELECT * FROM success WHERE IN_TIMERANGE(time)),
+      history AS (
+        SELECT user_name, country FROM success
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 90 DAYS AND time < TIMERANGE_NOW() - INTERVAL 28 HOURS
+      ),
+      users_with_history AS (
+        SELECT DISTINCT user_name FROM success
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 90 DAYS AND time < TIMERANGE_NOW() - INTERVAL 7 DAYS
+      )
+      SELECT c.time, c.lw_id, c.user_name, c.country AS new_country, c.city, c.src_ip, c.dst_host AS target_service,
+             (SELECT array_join(collect_set(h.country), ', ') FROM history h WHERE h.user_name = c.user_name) AS baseline_countries
+      FROM current_window c
+      JOIN users_with_history u ON u.user_name = c.user_name
+      LEFT ANTI JOIN history h ON h.user_name = c.user_name AND h.country = c.country

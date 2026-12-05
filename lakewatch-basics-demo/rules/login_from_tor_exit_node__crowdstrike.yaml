@@ -1,0 +1,63 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: login_from_tor_exit_node__crowdstrike
+description: 'A successful authentication sourced from a known Tor exit-relay range — anonymized access with valid
+  credentials. Source: {{schema}}.crowdstrike_auth.'
+severity: High
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: Fires on any successful authentication whose source IP falls in a known Tor exit-relay range. Legitimate
+  users rarely authenticate through Tor; a success (not just an attempt) from an anonymizing proxy indicates credential
+  misuse over an obfuscated channel and is a common initial-access vector. Confirmed in hunt HUNT-2026-08-25, where
+  185.220.101.42 was the entry point for the alice.suspect credential compromise (into WIN-EP05 and the Azure Portal)
+  that led to a lateral-movement chain onto a Domain Controller. The IP predicate here covers the confirmed cluster;
+  for production, feed it from a maintained Tor exit-node list or an IP-reputation enrichment rather than a hardcoded
+  range.
+mitre:
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1090
+  technique: Proxy
+  sub_technique_id: T1090.003
+  sub_technique: Multi-hop Proxy
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Login from Tor exit node {src_ip} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    dst_host: '{dst_host}'
+    auth_protocol: '{auth_protocol}'
+    country: '{country}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: login_from_tor_exit_node
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_auth'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             UserName AS user_name, LogonDomain AS user_domain, RemoteAddressIP4 AS src_ip,
+             ClientComputerName AS src_host, ComputerName AS dst_host,
+             CASE WHEN event_simpleName = 'UserLogon' THEN 'Success' ELSE 'Failure' END AS status,
+             CAST(LogonType AS STRING) AS logon_type, AuthenticationPackage AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, event_simpleName AS event_code, CAST(NULL AS STRING) AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_auth
+      WHERE event_simpleName IN ('UserLogon', 'UserLogonFailed', 'UserLogonFailed2')
+      )
+      SELECT time, lw_id, source, user_name, src_ip, dst_host, auth_protocol, country, city
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success' AND src_ip IS NOT NULL
+        -- the Tor exit-relay cluster 185.220.100.0/22 (confirmed in a hunt); a maintained Tor exit list would be better
+        AND src_ip RLIKE '^185\\.220\\.10[0-3]\\.'

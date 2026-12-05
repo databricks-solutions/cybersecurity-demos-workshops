@@ -1,0 +1,156 @@
+description: 'CrowdStrike FDR file events: create, open, delete, rename, written files, volumes.'
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    contains_any:
+    - FileCreateInfo
+    - FileDeleteInfo
+    - FileOpenInfo
+    - FileRenameInfo
+    - FsVolumeMounted
+    - PackedExecutableWritten
+    - NewExecutableWritten
+    - NewExecutableRenamed
+    - NewScriptWritten
+    - ExecutableDeleted
+    - CriticalFileAccessed
+    - CriticalFileModified
+    - FsVolumeUnmounted
+    - DirectoryCreate
+    - ProcessSelfDeleted
+    - VolumeSnapshotCreated
+    - VolumeSnapshotDeleted
+    - RansomwareOpenFile
+    - FsPostOpenSnapshotFile
+    - RansomwareCreateFile
+    - RansomwareRenameFile
+    - FileSetMode
+    - FileTimestampsModified
+    - ClassifiedSensitiveFileAccess
+    - FileAccessOperationOverSMB
+    - MotwWritten
+    - ScriptFileWrittenInfo
+    - BITSJobCreated
+    - FileWrittenWithEntropyHigh
+    - RemovableMediaVolumeMounted
+    - FileWritten
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: UserName
+  type: STRING
+  observables:
+  - username
+- name: UID
+  type: BIGINT
+- name: TargetFileName
+  type: STRING
+- name: VolumeMountPoint
+  type: STRING
+- name: VolumeName
+  type: STRING
+- name: SHA256HashData
+  type: STRING
+  observables:
+  - hash
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: LocalAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: ShannonEntropy
+  type: DOUBLE
+- name: Size
+  type: BIGINT
+- name: VolumeDriveLetter
+  type: STRING
+- name: VolumeFileSystemType
+  type: INT
+- name: IsOnRemovableDisk
+  type: INT
+- name: VolumeIsEncrypted
+  type: INT
+- name: UnixMode
+  type: INT
+- name: DesiredAccess
+  type: INT
+- name: SourceFileName
+  type: STRING
+- name: VolumeIsNetwork
+  type: INT
+- name: TargetDirectoryName
+  type: STRING
+- name: TargetProcessId
+  type: BIGINT
+- name: ImageFileName
+  type: STRING
+- name: AuthenticationId
+  type: BIGINT
+- name: VolumeSnapshotName
+  type: STRING
+- name: CommandLine
+  type: STRING
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

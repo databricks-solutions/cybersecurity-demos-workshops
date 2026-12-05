@@ -1,0 +1,111 @@
+description: Any other Microsoft Defender XDR advanced hunting table (for example CloudAppEvents), kept with the
+  full properties payload so that no row is dropped.
+fields:
+- name: raw_event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete source record, also the keys without a column of their own.
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    contains_any:
+    - AdvancedHunting-
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: STRING
+  comment: Time the export service received the event
+- name: source_time
+  type: STRING
+  path: time
+  comment: Time Defender XDR received the event
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

@@ -1,0 +1,173 @@
+description: CrowdStrike FDR network connection, listen, bind, firewall-match and SMB share events.
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    in:
+    - NetworkConnectIP4
+    - NetworkConnectIP6
+    - NetworkCloseIP4
+    - NetworkCloseIP6
+    - NetworkListenIP4
+    - NetworkListenIP6
+    - NetworkReceiveAcceptIP4
+    - NetworkReceiveAcceptIP6
+    - RawBindIP4
+    - RawBindIP6
+    - PromiscuousBindIP4
+    - PromiscuousBindIP6
+    - NetworkConnectIP4Blocked
+    - NetworkConnectIP6Blocked
+    - ActiveDirectoryIncomingDceRpcRequest
+    - ActiveDirectoryIncomingDceRpcEpmRequest
+    - FirewallRuleIP4Matched
+    - FirewallRuleIP6Matched
+    - SmbServerShareOpenedEtw
+    - SmbClientShareOpenedEtw
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: LocalAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: SourceEndpointHostName
+  type: STRING
+  observables:
+  - hostname
+- name: ClientComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: RemoteAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: RemoteAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: TargetServerAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: TargetServerAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: TargetServerHostName
+  type: STRING
+  observables:
+  - hostname
+- name: LocalPort
+  type: INT
+- name: LocalPortSample
+  type: INT
+- name: RemotePort
+  type: INT
+- name: RemotePortSample
+  type: INT
+- name: RuleAction
+  type: STRING
+- name: Protocol
+  type: INT
+- name: ConnectionDirection
+  type: INT
+- name: RpcOpClassification
+  type: STRING
+- name: ActiveDirectoryDataProtocol
+  type: INT
+- name: KerberosAnomaly
+  type: STRING
+- name: SourceAccountSamAccountName
+  type: STRING
+  observables:
+  - username
+- name: HbfwRuleId
+  type: STRING
+- name: NetworkProfile
+  type: STRING
+- name: RuleMatchCount
+  type: BIGINT
+- name: SmbShareName
+  type: STRING
+- name: DomainName
+  type: STRING
+  observables:
+  - domain
+- name: UserName
+  type: STRING
+  observables:
+  - username
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

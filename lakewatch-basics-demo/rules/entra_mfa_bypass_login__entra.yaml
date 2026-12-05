@@ -1,0 +1,70 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: entra_mfa_bypass_login__entra
+description: 'Detects successful Entra ID logins where MFA was bypassed via legacy protocols or token/claim-based
+  mechanisms. MITRE: T1556.006, T1078. Source: {{schema}}.azure_signin.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_INVESTIGATIVE
+objective: Detect successful Entra ID logins where MFA was bypassed via legacy authentication protocols (Basic Auth,
+  NTLM, ROPC, Exchange ActiveSync, IMAP/POP/SMTP) or token/claim-based mechanisms (Previously satisfied, Conditional
+  Access exclusions). Adversaries exploit legacy protocols that bypass Entra ID Conditional Access MFA requirements
+  to authenticate using only a password or stolen token.
+mitre:
+- taxonomy: Enterprise
+  tactic: Credential Access
+  technique_id: T1556
+  technique: Modify Authentication Process
+  sub_technique_id: T1556.006
+  sub_technique: Multi-Factor Authentication
+deduplication: DEDUPLICATION_ENABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: false
+output:
+  summary: MFA bypass sign-in for {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    src_ip: '{src_ip}'
+    country: '{country}'
+    app: '{app}'
+    auth_protocol: '{auth_protocol}'
+    authentication_requirement: '{authentication_requirement}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: entra_mfa_bypass_login
+  lw.source: entra
+  lw.source_table: '{{schema}}.azure_signin'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'entra' AS source,
+             userPrincipalName AS user_name, CAST(NULL AS STRING) AS user_domain, ipAddress AS src_ip,
+             CAST(NULL AS STRING) AS src_host, appDisplayName AS dst_host,
+             CASE WHEN statusErrorCode = 0 THEN 'Success' ELSE 'Failure' END AS status,
+             CASE WHEN isInteractive THEN 'Interactive' ELSE 'NonInteractive' END AS logon_type,
+             clientAppUsed AS auth_protocol, locationCountryOrRegion AS country, locationCity AS city,
+             CASE lower(properties:authenticationRequirement::string)
+               WHEN 'multifactorauthentication' THEN true WHEN 'singlefactorauthentication' THEN false END AS mfa,
+             appDisplayName AS app, category AS event_code, CAST(statusErrorCode AS STRING) AS failure_reason,
+             properties AS props
+      FROM `{{catalog}}`.`{{schema}}`.azure_signin
+      )
+      SELECT time, lw_id, source, user_name, src_ip, country, app, auth_protocol,
+             props:authenticationRequirement::string AS authentication_requirement,
+             CAST(props:authenticationDetails AS STRING) AS authentication_details
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success'
+        AND (
+          -- legacy authentication protocols cannot do MFA
+          lower(auth_protocol) IN ('exchange activesync', 'imap4', 'imap', 'pop3', 'pop', 'authenticated smtp', 'smtp',
+                                   'exchange web services', 'autodiscover', 'mapi over http', 'offline address book',
+                                   'other clients', 'exchange online powershell', 'reporting web services')
+          OR CAST(props:authenticationDetails AS STRING) RLIKE '(?i)(previously satisfied|mfa requirement satisfied|claim in the token|mfa skipped|mfa bypass)'
+          OR props:conditionalAccessStatus::string = 'notApplied' AND lower(props:authenticationRequirement::string) = 'singlefactorauthentication'
+        )

@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: crown_jewel_access_by_non_admin__crowdstrike
+description: 'A principal outside the DC/SQL admin peer group authenticates to a Domain Controller or SQL server.
+  Source: {{schema}}.crowdstrike_auth.'
+severity: Critical
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: Fires when a principal that is not part of the Domain-Controller / SQL admin peer group authenticates
+  to a crown-jewel host (srv-dc-* or srv-sql-*). The allowed set is the ten admins established in the 30-day baseline
+  of hunt HUNT-2026-08-25; any other principal reaching a DC or SQL server is out of role and a lateral-movement
+  / valid-accounts candidate. Maintain the allowlist as the authorized admin roster changes. A regular user account
+  (alice.suspect) reaching a Domain Controller was the confirmed detection.
+mitre:
+- taxonomy: Enterprise
+  tactic: Lateral Movement
+  technique_id: T1021
+  technique: Remote Services
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Crown-jewel access to {crown_jewel} by non-admin {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    src_host: '{src_host}'
+    src_ip: '{src_ip}'
+    auth_protocol: '{auth_protocol}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: crown_jewel_access_by_non_admin
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_auth'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             UserName AS user_name, LogonDomain AS user_domain, RemoteAddressIP4 AS src_ip,
+             ClientComputerName AS src_host, ComputerName AS dst_host,
+             CASE WHEN event_simpleName = 'UserLogon' THEN 'Success' ELSE 'Failure' END AS status,
+             CAST(LogonType AS STRING) AS logon_type, AuthenticationPackage AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, event_simpleName AS event_code, CAST(NULL AS STRING) AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_auth
+      WHERE event_simpleName IN ('UserLogon', 'UserLogonFailed', 'UserLogonFailed2')
+      )
+      SELECT time, lw_id, source, user_name, src_host, src_ip, dst_host AS crown_jewel, auth_protocol, logon_type
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success'
+        AND dst_host RLIKE '(?i)srv-(dc|sql)-'
+        AND user_name IS NOT NULL AND user_name NOT LIKE '%$'
+        -- the authorized DC/SQL admin peer group (baseline from hunt HUNT-2026-08-25); keep it current
+        AND lower(user_name) NOT IN ('elizabeth.anderson', 'laura.garcia', 'sarah.clark', 'susan.martin', 'sandra.flores',
+                                     'emily.wilson', 'jessica.hernandez', 'joseph.jackson', 'george.allen', 'lisa.young')

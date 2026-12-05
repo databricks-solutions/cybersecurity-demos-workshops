@@ -1,0 +1,62 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: office_document_process_chain__crowdstrike
+description: 'Detects Microsoft Office or document applications spawning suspicious child processes or executables
+  from untrusted locations, indicating a potential malicious document attack. Source: {{schema}}.crowdstrike_process.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+objective: Identifies malicious document (maldoc) attack chains where an Office application spawns a suspicious
+  child process such as PowerShell, cmd.exe, or an executable running from an untrusted location like Downloads,
+  Temp, or AppData. This is a common initial access technique where threat actors weaponize documents to execute
+  payloads.
+mitre:
+- taxonomy: Enterprise
+  tactic: Execution
+  technique_id: T1204
+  technique: User Execution
+  sub_technique_id: T1204.002
+  sub_technique: Malicious File
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Office application {parent_name} spawned {proc_name} on {host}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: office_document_process_chain
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_process'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS user_domain,
+             regexp_extract(coalesce(ImageFileName, ''), '([^\\\\/]+)$', 1) AS proc_name, ImageFileName AS proc_path, CommandLine AS cmd_line,
+             RawProcessId AS pid,
+             regexp_extract(coalesce(ParentBaseFileName, ''), '([^\\\\/]+)$', 1) AS parent_name, ParentBaseFileName AS parent_path,
+             ParentCommandLine AS parent_cmd_line, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_process
+      WHERE event_simpleName IN ('ProcessRollup2', 'SyntheticProcessRollup2')
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND lower(parent_name) RLIKE '^(winword|excel|powerpnt|acrord32|mspub|visio|wordpad|outlook|onenote|msaccess)\\.exe$'
+        AND (lower(proc_name) RLIKE '^(powershell|pwsh|cmd|wscript|cscript|mshta|certutil|regsvr32|rundll32|bitsadmin|bash|wsl|msiexec|schtasks|net|whoami|systeminfo|curl)\\.exe$'
+             OR lower(cmd_line) RLIKE '(\\\\downloads\\\\|\\\\temp\\\\|\\\\appdata\\\\|\\\\public\\\\)')

@@ -1,0 +1,13 @@
+resources:
+  schemas:
+    soc_demo:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Lakewatch SOC demo - raw logs, parsed tables and rules
+  volumes:
+    raw:
+      catalog_name: ${var.catalog}
+      schema_name: ${var.schema}
+      name: ${var.volume}
+      volume_type: MANAGED
+      comment: Raw synthetic logs (Windows, Defender XDR, CrowdStrike FDR, Entra, Azure Activity, Zeek DHCP, Trivy)

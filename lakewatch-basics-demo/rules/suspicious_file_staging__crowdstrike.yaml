@@ -1,0 +1,63 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: suspicious_file_staging__crowdstrike
+description: 'Detects users creating files in suspicious locations indicative of payload staging, process masquerading,
+  or data exfiltration preparation. Source: {{schema}}.crowdstrike_file.'
+severity: High
+category: Behavioral
+fidelity: FIDELITY_MEDIUM
+mitre:
+- taxonomy: Enterprise
+  tactic: Collection
+  technique_id: T1074
+  technique: Data Staged
+  sub_technique_id: T1074.001
+  sub_technique: Local Data Staging
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Suspicious file staging ({detection_category}) on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    file_path: '{file_path}'
+    file_hash: '{file_hash}'
+    event_count: '{event_count}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: suspicious_file_staging
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_file'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS host_ip, UserName AS user_name, CAST(NULL AS STRING) AS proc_name,
+             CASE WHEN event_simpleName = 'FileOpenInfo' OR event_simpleName LIKE 'CriticalFileAccessed%' THEN 'Open'
+                  WHEN event_simpleName IN ('FileDeleteInfo', 'ExecutableDeleted') THEN 'Delete'
+                  WHEN event_simpleName IN ('FileRenameInfo', 'NewExecutableRenamed') THEN 'Rename'
+                  WHEN event_simpleName IN ('FileSetMode', 'FileTimestampsModified', 'CriticalFileModified') THEN 'Modify'
+                  ELSE 'Create' END AS action,
+             regexp_extract(coalesce(TargetFileName, ''), '([^\\\\/]+)$', 1) AS file_name, TargetFileName AS file_path, SHA256HashData AS sha256
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_file
+      )
+      SELECT user_name, host, any_value(host_ip) AS host_ip, file_name, file_path, any_value(sha256) AS file_hash,
+             any_value(source) AS source, count(*) AS event_count, min(time) AS first_seen, max(time) AS time,
+             CASE WHEN file_name ILIKE '%svch0st%' THEN 'process_masquerading'
+                  WHEN file_path ILIKE '%Users%Public%' OR file_path ILIKE '%Windows%Temp%' THEN 'payload_staging'
+                  WHEN file_name ILIKE '%exfil%' OR file_name ILIKE '%stage%' OR file_name ILIKE '%dump%' THEN 'suspicious_filename'
+                  ELSE 'other' END AS detection_category
+      FROM src
+      WHERE time >= TIMERANGE_NOW() - INTERVAL 27 HOURS AND time < TIMERANGE_NOW()
+        AND user_name IS NOT NULL AND action = 'Create'
+        AND (file_name ILIKE '%svch0st%' OR file_path ILIKE '%Users%Public%' OR file_path ILIKE '%Windows%Temp%'
+             OR file_name ILIKE '%exfil%' OR file_name ILIKE '%stage%' OR file_name ILIKE '%dump%')
+      GROUP BY user_name, host, file_name, file_path
+      HAVING count(*) >= 3

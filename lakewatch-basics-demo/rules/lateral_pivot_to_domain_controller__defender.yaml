@@ -1,0 +1,61 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: lateral_pivot_to_domain_controller__defender
+description: 'A Domain-Controller logon sourced from a non-DC application/data server — a server-to-server pivot.
+  Source: {{schema}}.defender_device_events.'
+severity: Critical
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: Fires on a Domain-Controller authentication (srv-dc-*) whose source host is another, non-DC server (SQL,
+  fileshare, web, exchange, backup, monitor, or VPN server). Interactive DC administration comes from workstations
+  or dedicated jump hosts, not from application or data servers, so a server-to-DC logon is a lateral-movement pivot
+  toward the identity crown jewel. Unlike the peer-group rule, this needs no user allowlist — it keys on the path
+  shape. Confirmed in hunt HUNT-2026-08-25 (srv-sql-01 -> srv-dc-01 by alice.suspect). If legitimate server-to-DC
+  automation exists, allowlist those specific source hosts.
+mitre:
+- taxonomy: Enterprise
+  tactic: Lateral Movement
+  technique_id: T1021
+  technique: Remote Services
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Lateral pivot from {src_host} to domain controller {target_dc} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    src_ip: '{src_ip}'
+    auth_protocol: '{auth_protocol}'
+    logon_type: '{logon_type}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: lateral_pivot_to_domain_controller
+  lw.source: defender
+  lw.source_table: '{{schema}}.defender_device_events'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'defender' AS source,
+             AccountName AS user_name, AccountDomain AS user_domain, RemoteIP AS src_ip,
+             RemoteDeviceName AS src_host, DeviceName AS dst_host,
+             CASE ActionType WHEN 'LogonSuccess' THEN 'Success' WHEN 'LogonFailed' THEN 'Failure' END AS status,
+             LogonType AS logon_type, Protocol AS auth_protocol,
+             CAST(NULL AS STRING) AS country, CAST(NULL AS STRING) AS city, CAST(NULL AS BOOLEAN) AS mfa,
+             CAST(NULL AS STRING) AS app, ActionType AS event_code, FailureReason AS failure_reason,
+             CAST(NULL AS VARIANT) AS props
+      FROM `{{catalog}}`.`{{schema}}`.defender_device_events
+      WHERE category = 'AdvancedHunting-DeviceLogonEvents' AND ActionType IN ('LogonSuccess', 'LogonFailed')
+      )
+      SELECT time, lw_id, source, user_name, src_host, src_ip, dst_host AS target_dc, auth_protocol, logon_type
+      FROM src
+      WHERE IN_TIMERANGE(time) AND status = 'Success'
+        AND dst_host RLIKE '(?i)srv-dc-'
+        -- the source is a non-DC server (SQL, file share, web, Exchange, backup, monitoring, VPN)
+        AND src_host RLIKE '(?i)srv-(sql|fileshare|web|exchange|backup|monitor|vpn)-'

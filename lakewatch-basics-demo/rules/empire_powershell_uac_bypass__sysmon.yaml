@@ -1,0 +1,66 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: empire_powershell_uac_bypass__sysmon
+description: 'Detects Empire PowerShell UAC bypass methods (EventVwr and FodHelper) via characteristic command-line
+  patterns. Based on Sigma rule 3268b746-88d8-4cd3-bffc-30077d02c787 by Ecco. Source: {{schema}}.windows_sysmon_process.'
+severity: Critical
+category: Static Signature
+fidelity: FIDELITY_HIGH
+objective: 'Detects Empire PowerShell UAC bypass methods, specifically the Invoke-EventVwrBypass and Invoke-FodHelperBypass
+  modules. These techniques abuse auto-elevating Windows binaries (eventvwr.exe, fodhelper.exe) to execute arbitrary
+  commands with elevated privileges without triggering a UAC prompt. The detection matches characteristic PowerShell
+  command-line patterns that read a payload from the registry key HKCU:\Software\Microsoft\Windows Update. Based
+  on Sigma rule 3268b746-88d8-4cd3-bffc-30077d02c787 (author: Ecco).'
+mitre:
+- taxonomy: Enterprise
+  tactic: Privilege Escalation
+  technique_id: T1548
+  technique: Abuse Elevation Control Mechanism
+  sub_technique_id: T1548.002
+  sub_technique: Bypass User Account Control
+deduplication: DEDUPLICATION_DISABLED
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: Empire PowerShell UAC bypass on {host} by {user_name}
+  event_time_column: time
+  default_context: false
+  context:
+    source: '{source}'
+    cmd_line: '{cmd_line}'
+    parent_cmd_line: '{parent_cmd_line}'
+    proc_path: '{proc_path}'
+    pid: '{pid}'
+    sha256: '{sha256}'
+timerange:
+  extend_lookback: 3h
+annotations:
+  lw.base_rule: empire_powershell_uac_bypass
+  lw.source: sysmon
+  lw.source_table: '{{schema}}.windows_sysmon_process'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'sysmon' AS source,
+             Computer AS host, CAST(NULL AS STRING) AS host_ip,
+             regexp_extract(m['User'], '([^\\\\]+)$', 1) AS user_name,
+             nullif(regexp_extract(m['User'], '^([^\\\\]+)\\\\', 1), '') AS user_domain,
+             regexp_extract(coalesce(m['Image'], ''), '([^\\\\/]+)$', 1) AS proc_name, m['Image'] AS proc_path, m['CommandLine'] AS cmd_line,
+             try_cast(m['ProcessId'] AS BIGINT) AS pid,
+             regexp_extract(coalesce(m['ParentImage'], ''), '([^\\\\/]+)$', 1) AS parent_name, m['ParentImage'] AS parent_path,
+             m['ParentCommandLine'] AS parent_cmd_line,
+             nullif(regexp_extract(m['Hashes'], 'SHA256=([A-Fa-f0-9]{64})', 1), '') AS sha256
+      FROM (SELECT *, `{{catalog}}`.`{{schema}}`.win_event_data_map(EventData) AS m
+            FROM `{{catalog}}`.`{{schema}}`.windows_sysmon_process WHERE EventID = '1')
+      )
+      SELECT time, lw_id, source, host, host_ip, user_name, user_domain, proc_name, proc_path, cmd_line, pid,
+             parent_name, parent_path, parent_cmd_line, sha256
+      FROM src
+      WHERE IN_TIMERANGE(time)
+        AND cmd_line IS NOT NULL
+        AND (contains(lower(cmd_line), lower('-NoP -NonI -w Hidden -c $x=$((gp HKCU:Software\\Microsoft\\Windows Update).Update)'))
+             OR contains(lower(cmd_line), lower('-NoP -NonI -c $x=$((gp HKCU:Software\\Microsoft\\Windows Update).Update);')))

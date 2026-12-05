@@ -1,0 +1,434 @@
+description: Device process, network, logon, file, registry, image-load and other device events from Microsoft Defender
+  XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-DeviceProcessEvents
+    - AdvancedHunting-DeviceNetworkEvents
+    - AdvancedHunting-DeviceLogonEvents
+    - AdvancedHunting-DeviceFileEvents
+    - AdvancedHunting-DeviceRegistryEvents
+    - AdvancedHunting-DeviceImageLoadEvents
+    - AdvancedHunting-DeviceEvents
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: DeviceId
+  type: STRING
+  path: properties.DeviceId
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: ActionType
+  type: STRING
+  path: properties.ActionType
+  comment: Type of directory change (e.g., AddMember, RemoveMember, ModifyGroup)
+- name: ReportId
+  type: BIGINT
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: AccountDomain
+  type: STRING
+  path: properties.AccountDomain
+  observables:
+  - domain
+  comment: Domain of the account that performed the change
+- name: AccountName
+  type: STRING
+  path: properties.AccountName
+  observables:
+  - username
+  comment: Name of the account that performed the change
+- name: AccountSid
+  type: STRING
+  path: properties.AccountSid
+  comment: SID of the account that performed the change
+- name: AccountUpn
+  type: STRING
+  path: properties.AccountUpn
+  observables:
+  - email
+  comment: UPN of the account that performed the change
+- name: FileName
+  type: STRING
+  path: properties.FileName
+  comment: Name of the file that the recorded action was applied to
+- name: FolderPath
+  type: STRING
+  path: properties.FolderPath
+  comment: Folder containing the file that the recorded action was applied to
+- name: SHA1
+  type: STRING
+  path: properties.SHA1
+  observables:
+  - hash
+  comment: SHA-1 of the file that the recorded action was applied to
+- name: SHA256
+  type: STRING
+  path: properties.SHA256
+  observables:
+  - hash
+  comment: SHA-256 hashes of the attachments
+- name: MD5
+  type: STRING
+  path: properties.MD5
+  observables:
+  - hash
+  comment: MD5 hash of the attached file
+- name: ProcessId
+  type: BIGINT
+  path: properties.ProcessId
+  comment: Process ID (PID) of the newly created process
+- name: ProcessCommandLine
+  type: STRING
+  path: properties.ProcessCommandLine
+  comment: Command line used to create the new process
+- name: ProcessCreationTime
+  type: TIMESTAMP
+  path: properties.ProcessCreationTime
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Date and time when the process was created
+- name: ProcessUniqueId
+  type: STRING
+  path: properties.ProcessUniqueId
+  comment: Unique identifier of the process (equals the Process Start Key)
+- name: ProcessIntegrityLevel
+  type: STRING
+  path: properties.ProcessIntegrityLevel
+  comment: Integrity level of the newly created process
+- name: ProcessTokenElevation
+  type: STRING
+  path: properties.ProcessTokenElevation
+  comment: Token type indicating the presence or absence of User Access Control (UAC) privilege elevation applied
+    to the newly created process
+- name: LogonId
+  type: BIGINT
+  path: properties.LogonId
+  comment: Unique ID for the logon session
+- name: InitiatingProcessFileName
+  type: STRING
+  path: properties.InitiatingProcessFileName
+  comment: File name of the initiating process
+- name: InitiatingProcessFolderPath
+  type: STRING
+  path: properties.InitiatingProcessFolderPath
+  comment: Folder path containing the initiating process
+- name: InitiatingProcessCommandLine
+  type: STRING
+  path: properties.InitiatingProcessCommandLine
+  comment: Command line used to run the initiating process
+- name: InitiatingProcessId
+  type: BIGINT
+  path: properties.InitiatingProcessId
+  comment: PID of the initiating process
+- name: InitiatingProcessUniqueId
+  type: STRING
+  path: properties.InitiatingProcessUniqueId
+  comment: Unique identifier of the initiating process (equals the Process Start Key)
+- name: InitiatingProcessCreationTime
+  type: TIMESTAMP
+  path: properties.InitiatingProcessCreationTime
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Date and time when the initiating process was started
+- name: InitiatingProcessSHA1
+  type: STRING
+  path: properties.InitiatingProcessSHA1
+  observables:
+  - hash
+  comment: SHA-1 hash of the initiating process
+- name: InitiatingProcessSHA256
+  type: STRING
+  path: properties.InitiatingProcessSHA256
+  observables:
+  - hash
+  comment: SHA-256 hash of the initiating process
+- name: InitiatingProcessMD5
+  type: STRING
+  path: properties.InitiatingProcessMD5
+  observables:
+  - hash
+  comment: MD5 hash of the initiating process
+- name: InitiatingProcessAccountDomain
+  type: STRING
+  path: properties.InitiatingProcessAccountDomain
+  comment: Domain of the account that ran the initiating process
+- name: InitiatingProcessAccountName
+  type: STRING
+  path: properties.InitiatingProcessAccountName
+  observables:
+  - username
+  comment: User name of the account that ran the initiating process
+- name: InitiatingProcessAccountSid
+  type: STRING
+  path: properties.InitiatingProcessAccountSid
+  comment: Security Identifier (SID) of the initiating account
+- name: InitiatingProcessAccountUpn
+  type: STRING
+  path: properties.InitiatingProcessAccountUpn
+  observables:
+  - email
+  comment: User principal name (UPN) of the initiating account
+- name: InitiatingProcessParentFileName
+  type: STRING
+  path: properties.InitiatingProcessParentFileName
+  comment: File name or path of the parent process
+- name: InitiatingProcessParentId
+  type: BIGINT
+  path: properties.InitiatingProcessParentId
+  comment: PID of the parent process
+- name: InitiatingProcessSignatureStatus
+  type: STRING
+  path: properties.InitiatingProcessSignatureStatus
+- name: InitiatingProcessSignerType
+  type: STRING
+  path: properties.InitiatingProcessSignerType
+- name: InitiatingProcessIntegrityLevel
+  type: STRING
+  path: properties.InitiatingProcessIntegrityLevel
+  comment: Integrity level of the process that initiated the event
+- name: InitiatingProcessTokenElevation
+  type: STRING
+  path: properties.InitiatingProcessTokenElevation
+  comment: Indicates whether UAC privilege elevation was applied
+- name: InitiatingProcessLogonId
+  type: BIGINT
+  path: properties.InitiatingProcessLogonId
+  comment: Identifier for a logon session of the process that initiated the event
+- name: LocalIP
+  type: STRING
+  path: properties.LocalIP
+  observables:
+  - ip
+  comment: IP address assigned to the local device used during communication
+- name: LocalIPType
+  type: STRING
+  path: properties.LocalIPType
+- name: LocalPort
+  type: INT
+  path: properties.LocalPort
+  comment: TCP port on the local device used for communication
+- name: RemoteIP
+  type: STRING
+  path: properties.RemoteIP
+  observables:
+  - ip
+  comment: IP address of the system that clicked the URL
+- name: RemoteIPType
+  type: STRING
+  path: properties.RemoteIPType
+  comment: IP address classification (e.g., Public, Private)
+- name: RemotePort
+  type: INT
+  path: properties.RemotePort
+  comment: TCP port on the remote device used for communication
+- name: RemoteUrl
+  type: STRING
+  path: properties.RemoteUrl
+  observables:
+  - url
+  comment: URL or fully qualified domain name (FQDN) that was being connected to
+- name: Protocol
+  type: STRING
+  path: properties.Protocol
+  comment: Network protocol used for communication
+- name: LogonType
+  type: STRING
+  path: properties.LogonType
+  comment: Type of logon session (e.g., Interactive, RemoteInteractive, Network)
+- name: RemoteDeviceName
+  type: STRING
+  path: properties.RemoteDeviceName
+  observables:
+  - hostname
+  comment: Name of the remote device (if available)
+- name: IsLocalAdmin
+  type: BOOLEAN
+  path: properties.IsLocalAdmin
+  comment: Whether the user is a local administrator on the device
+- name: FailureReason
+  type: STRING
+  path: properties.FailureReason
+  comment: Information explaining why the recorded action failed
+- name: FileOriginUrl
+  type: STRING
+  path: properties.FileOriginUrl
+  observables:
+  - url
+  comment: URL where the file was downloaded from
+- name: FileOriginIP
+  type: STRING
+  path: properties.FileOriginIP
+  observables:
+  - ip
+  comment: IP address where the file was downloaded from
+- name: PreviousFileName
+  type: STRING
+  path: properties.PreviousFileName
+  comment: Original file name before it was renamed
+- name: PreviousFolderPath
+  type: STRING
+  path: properties.PreviousFolderPath
+  comment: Original folder of the file before the action
+- name: ShareName
+  type: STRING
+  path: properties.ShareName
+  comment: Name of the shared folder
+- name: SensitivityLabel
+  type: STRING
+  path: properties.SensitivityLabel
+  comment: Sensitivity label applied to the file
+- name: RequestAccountName
+  type: STRING
+  path: properties.RequestAccountName
+  observables:
+  - username
+  comment: User name of the remote account
+- name: RequestAccountDomain
+  type: STRING
+  path: properties.RequestAccountDomain
+  comment: Domain of the remote account
+- name: RequestSourceIP
+  type: STRING
+  path: properties.RequestSourceIP
+  observables:
+  - ip
+  comment: Source IP address of the remote device
+- name: RequestProtocol
+  type: STRING
+  path: properties.RequestProtocol
+  comment: Network protocol used to initiate the activity
+- name: RegistryKey
+  type: STRING
+  path: properties.RegistryKey
+  comment: Registry key that the recorded action was applied to
+- name: RegistryValueName
+  type: STRING
+  path: properties.RegistryValueName
+  comment: Name of the registry value that the recorded action was applied to
+- name: RegistryValueData
+  type: STRING
+  path: properties.RegistryValueData
+  comment: Data of the registry value that the recorded action was applied to
+- name: RegistryValueType
+  type: STRING
+  path: properties.RegistryValueType
+  comment: Data type of the registry value (e.g., REG_SZ, REG_DWORD)
+- name: PreviousRegistryKey
+  type: STRING
+  path: properties.PreviousRegistryKey
+- name: PreviousRegistryValueData
+  type: STRING
+  path: properties.PreviousRegistryValueData
+  comment: Data held in the registry value before the recorded change
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

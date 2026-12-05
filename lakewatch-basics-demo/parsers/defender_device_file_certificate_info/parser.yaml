@@ -1,0 +1,196 @@
+description: File signing certificate details (DeviceFileCertificateInfo) from Microsoft Defender XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-DeviceFileCertificateInfo
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: DeviceId
+  type: STRING
+  path: properties.DeviceId
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: ReportId
+  type: BIGINT
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: SHA1
+  type: STRING
+  path: properties.SHA1
+  observables:
+  - hash
+  comment: SHA-1 of the file that the recorded action was applied to
+- name: IsSigned
+  type: BOOLEAN
+  path: properties.IsSigned
+  comment: Indicates whether the file is signed
+- name: IsRootSignerMicrosoft
+  type: BOOLEAN
+  path: properties.IsRootSignerMicrosoft
+  comment: Indicates if the root certificate was issued by Microsoft
+- name: IsTrusted
+  type: BOOLEAN
+  path: properties.IsTrusted
+  comment: Indicates if the file is trusted based on certificate validation
+- name: Signer
+  type: STRING
+  path: properties.Signer
+  comment: Information about the signer of the file
+- name: SignerHash
+  type: STRING
+  path: properties.SignerHash
+  comment: Unique hash value identifying the signer
+- name: Issuer
+  type: STRING
+  path: properties.Issuer
+  comment: Information about the issuing certificate authority (CA)
+- name: IssuerHash
+  type: STRING
+  path: properties.IssuerHash
+  comment: Unique hash value identifying the issuing certificate authority (CA)
+- name: SignatureType
+  type: STRING
+  path: properties.SignatureType
+  comment: Indicates how the signature was obtained (embedded or catalog)
+- name: CertificateSerialNumber
+  type: STRING
+  path: properties.CertificateSerialNumber
+  comment: Unique identifier for the certificate issued by the CA
+- name: CertificateCreationTime
+  type: TIMESTAMP
+  path: properties.CertificateCreationTime
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Date and time the certificate was created
+- name: CertificateExpirationTime
+  type: TIMESTAMP
+  path: properties.CertificateExpirationTime
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Date and time the certificate will expire
+- name: CertificateCountersignatureTime
+  type: TIMESTAMP
+  path: properties.CertificateCountersignatureTime
+  time_formats:
+  - '#rfc3339'
+  comment: Date and time the certificate was countersigned
+- name: CrlDistributionPointUrls
+  type: VARIANT
+  path: properties.CrlDistributionPointUrls
+  comment: URLs to network shares containing certificates or CRLs
+- name: MachineGroup
+  type: STRING
+  path: properties.MachineGroup
+  comment: Machine group used for role-based access control
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

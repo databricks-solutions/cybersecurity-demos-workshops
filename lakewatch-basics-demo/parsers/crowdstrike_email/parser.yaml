@@ -1,0 +1,118 @@
+description: CrowdStrike FDR SMTP, IMAP and POP3 events.
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    in:
+    - SmtpEmailMessage
+    - SmtpCommand
+    - SmtpAttachment
+    - ImapCommand
+    - Pop3Command
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: RcptTo
+  type: STRING
+  observables:
+  - email
+- name: MailFrom
+  type: STRING
+  observables:
+  - email
+- name: RemoteAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: RemoteAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: RemotePort
+  type: INT
+- name: SmtpCommandKind
+  type: STRING
+- name: ImapCommandKind
+  type: STRING
+- name: Pop3CommandKind
+  type: STRING
+- name: FileName
+  type: STRING
+- name: MessageBody
+  type: STRING
+- name: MessageBodyFullyParsed
+  type: BOOLEAN
+- name: AttachmentNames
+  type: STRING
+- name: IsEncrypted
+  type: BOOLEAN
+- name: CommandArg1
+  type: STRING
+- name: CommandArg2
+  type: STRING
+- name: ImageFileName
+  type: STRING
+- name: CommandLine
+  type: STRING
+- name: OciContainerId
+  type: STRING
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

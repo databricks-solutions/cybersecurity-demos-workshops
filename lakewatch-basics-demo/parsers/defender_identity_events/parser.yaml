@@ -1,0 +1,227 @@
+description: Identity logon, directory, query and identity inventory events from Microsoft Defender XDR advanced
+  hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-IdentityLogonEvents
+    - AdvancedHunting-IdentityDirectoryEvents
+    - AdvancedHunting-IdentityQueryEvents
+    - AdvancedHunting-IdentityInfo
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: ReportId
+  type: STRING
+  path: properties.ReportId
+  comment: Event identifier based on a repeating counter
+- name: ActionType
+  type: STRING
+  path: properties.ActionType
+  comment: Type of directory change (e.g., AddMember, RemoveMember, ModifyGroup)
+- name: Application
+  type: STRING
+  path: properties.Application
+  comment: Application that performed the recorded action
+- name: LogonType
+  type: STRING
+  path: properties.LogonType
+  comment: Type of logon session (e.g., Interactive, RemoteInteractive, Network)
+- name: Protocol
+  type: STRING
+  path: properties.Protocol
+  comment: Network protocol used for communication
+- name: FailureReason
+  type: STRING
+  path: properties.FailureReason
+  comment: Information explaining why the recorded action failed
+- name: AccountName
+  type: STRING
+  path: properties.AccountName
+  observables:
+  - username
+  comment: Name of the account that performed the change
+- name: AccountDomain
+  type: STRING
+  path: properties.AccountDomain
+  observables:
+  - domain
+  comment: Domain of the account that performed the change
+- name: AccountUpn
+  type: STRING
+  path: properties.AccountUpn
+  observables:
+  - email
+  comment: UPN of the account that performed the change
+- name: AccountSid
+  type: STRING
+  path: properties.AccountSid
+  comment: SID of the account that performed the change
+- name: AccountObjectId
+  type: STRING
+  path: properties.AccountObjectId
+  comment: Microsoft Entra ID object ID of the account that performed the change
+- name: AccountDisplayName
+  type: STRING
+  path: properties.AccountDisplayName
+  comment: Display name of the account involved in the logon
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: DeviceType
+  type: STRING
+  path: properties.DeviceType
+  comment: Type of device (e.g., workstation, server)
+- name: OSPlatform
+  type: STRING
+  path: properties.OSPlatform
+  comment: Operating system platform of the device
+- name: IPAddress
+  type: STRING
+  path: properties.IPAddress
+  observables:
+  - ip
+  comment: IP address assigned to the device during communication
+- name: Port
+  type: INT
+  path: properties.Port
+- name: DestinationDeviceName
+  type: STRING
+  path: properties.DestinationDeviceName
+  observables:
+  - hostname
+- name: DestinationIPAddress
+  type: STRING
+  path: properties.DestinationIPAddress
+  observables:
+  - ip
+- name: DestinationPort
+  type: INT
+  path: properties.DestinationPort
+- name: TargetDeviceName
+  type: STRING
+  path: properties.TargetDeviceName
+  observables:
+  - hostname
+- name: TargetAccountUpn
+  type: STRING
+  path: properties.TargetAccountUpn
+  observables:
+  - email
+  comment: UPN of the object that was modified (if applicable)
+- name: TargetAccountDisplayName
+  type: STRING
+  path: properties.TargetAccountDisplayName
+- name: ISP
+  type: STRING
+  path: properties.ISP
+  comment: Internet service provider associated with the IP address
+- name: Location
+  type: STRING
+  path: properties.Location
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

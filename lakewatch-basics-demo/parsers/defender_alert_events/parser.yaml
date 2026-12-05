@@ -1,0 +1,228 @@
+description: Alert information and alert evidence from Microsoft Defender XDR advanced hunting.
+fields:
+- name: tenantId
+  type: STRING
+  comment: The tenant ID of the organization
+- name: Tenant
+  type: STRING
+  comment: Tenant associated with the advanced hunting event
+- name: operationName
+  type: STRING
+  comment: Operation that produced the event (Publish)
+- name: category
+  type: STRING
+  required: true
+  validate:
+    in:
+    - AdvancedHunting-AlertInfo
+    - AdvancedHunting-AlertEvidence
+  comment: The Advanced Hunting table name with the 'AdvancedHunting-' prefix; routing discriminator
+- name: _TimeReceivedBySvc
+  type: TIMESTAMP
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time the export service received the event
+- name: source_time
+  type: TIMESTAMP
+  path: time
+  time_formats:
+  - '#rfc3339'
+  - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  comment: Time Defender XDR received the event
+- name: AlertId
+  type: STRING
+  path: properties.AlertId
+  comment: The unique identifier of the alert
+- name: Title
+  type: STRING
+  path: properties.Title
+  comment: The title of the alert
+- name: Severity
+  type: STRING
+  path: properties.Severity
+  comment: Indicates the potential impact (high, medium, or low) of the threat indicator or breach activity identified
+    by the alert
+- name: AlertCategory
+  type: STRING
+  path: properties.Category
+  comment: Type of threat indicator or breach activity identified by the alert
+- name: ServiceSource
+  type: STRING
+  path: properties.ServiceSource
+  comment: Product or service that provided the alert information
+- name: DetectionSource
+  type: STRING
+  path: properties.DetectionSource
+  comment: Detection technology or sensor that identified the notable component or activity
+- name: AttackTechniques
+  type: VARIANT
+  path: properties.AttackTechniques
+  comment: Native techniques value; JSON strings are retained without decoding.
+- name: EntityType
+  type: STRING
+  path: properties.EntityType
+  comment: Type of object, such as a file, a process, a device, or a user
+- name: EvidenceRole
+  type: STRING
+  path: properties.EvidenceRole
+  comment: How the entity is involved in an alert, indicating whether it is impacted or is merely related
+- name: EvidenceDirection
+  type: STRING
+  path: properties.EvidenceDirection
+  comment: Indicates whether the entity is the source or the destination of a network connection
+- name: DeviceId
+  type: STRING
+  path: properties.DeviceId
+  comment: Unique identifier for the device in the service
+- name: DeviceName
+  type: STRING
+  path: properties.DeviceName
+  observables:
+  - hostname
+  comment: Fully qualified domain name (FQDN) of the device where the event occurred
+- name: AccountName
+  type: STRING
+  path: properties.AccountName
+  observables:
+  - username
+  comment: Name of the account that performed the change
+- name: AccountDomain
+  type: STRING
+  path: properties.AccountDomain
+  observables:
+  - domain
+  comment: Domain of the account that performed the change
+- name: AccountSid
+  type: STRING
+  path: properties.AccountSid
+  comment: SID of the account that performed the change
+- name: RemoteIP
+  type: STRING
+  path: properties.RemoteIP
+  observables:
+  - ip
+  comment: IP address of the system that clicked the URL
+- name: RemoteUrl
+  type: STRING
+  path: properties.RemoteUrl
+  observables:
+  - url
+  comment: URL or fully qualified domain name (FQDN) that was being connected to
+- name: FileName
+  type: STRING
+  path: properties.FileName
+  comment: Name of the file that the recorded action was applied to
+- name: FolderPath
+  type: STRING
+  path: properties.FolderPath
+  comment: Folder containing the file that the recorded action was applied to
+- name: SHA1
+  type: STRING
+  path: properties.SHA1
+  observables:
+  - hash
+  comment: SHA-1 of the file that the recorded action was applied to
+- name: SHA256
+  type: STRING
+  path: properties.SHA256
+  observables:
+  - hash
+  comment: SHA-256 hashes of the attachments
+- name: ProcessCommandLine
+  type: STRING
+  path: properties.ProcessCommandLine
+  comment: Command line used to create the new process
+- name: NetworkMessageId
+  type: STRING
+  path: properties.NetworkMessageId
+  comment: Unique identifier for the email across Microsoft 365 Defender
+- name: RegistryKey
+  type: STRING
+  path: properties.RegistryKey
+  comment: Registry key that the recorded action was applied to
+- name: ThreatFamily
+  type: STRING
+  path: properties.ThreatFamily
+  comment: Malware family that the suspicious or malicious file or process has been classified under
+- name: properties
+  type: VARIANT
+  comment: Full Advanced Hunting event payload. Promoted columns above are copies.
+  scan_for_observables:
+    cve:
+      equals:
+      - cveid
+    domain:
+      equals:
+      - accountdomain
+      - remotednsdomain
+      - senderfromdomain
+      - sendermailfromdomain
+      - targetaccountdomain
+      - urldomain
+    email:
+      equals:
+      - accountupn
+      - initiatingprocessaccountupn
+      - initiatingprocessparentaccountupn
+      - recipientemailaddress
+      - senderfromaddress
+      - sendermailfromaddress
+      - targetaccountupn
+    hash:
+      equals:
+      - initiatingprocessmd5
+      - initiatingprocessparentmd5
+      - initiatingprocessparentsha1
+      - initiatingprocessparentsha256
+      - initiatingprocesssha1
+      - initiatingprocesssha256
+      - md5
+      - sha1
+      - sha256
+    hostname:
+      equals:
+      - destinationdevicename
+      - devicename
+      - remotedevicename
+      - targetdevicename
+    ip:
+      equals:
+      - defaultgateway
+      - defaultgateways
+      - destinationipaddress
+      - dhcpserver
+      - dnsaddresses
+      - fileoriginip
+      - initiatingprocessremotesessionip
+      - ipaddress
+      - ipaddresses
+      - ipv6address
+      - localip
+      - processremotesessionip
+      - publicip
+      - remoteip
+      - requestsourceip
+      - senderip
+      - senderipv4
+      - senderipv6
+    url:
+      equals:
+      - fileoriginreferrerurl
+      - fileoriginurl
+      - remoteurl
+      - url
+    username:
+      equals:
+      - accountname
+      - initiatingprocessaccountname
+      - requestaccountname
+time:
+  coalesce:
+  - path: properties.Timestamp
+    time_formats:
+    - '#rfc3339'
+    - yyyy-M-d HH:mm:ss.SSSSSSSSS
+  - path: time
+    time_formats:
+    - '#rfc3339'

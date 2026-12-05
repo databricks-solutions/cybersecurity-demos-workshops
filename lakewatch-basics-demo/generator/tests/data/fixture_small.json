@@ -1,0 +1,33 @@
+{
+  "fingerprint": null,
+  "built_at": "2026-10-06T00:00:00Z",
+  "ref_tables": null,
+  "cves": {
+    "CVE-2023-23397": {"ssvc": "active", "cvss": 9.8, "severity": "CRITICAL", "reach": 7},
+    "CVE-2025-33073": {"ssvc": "active", "cvss": 8.8, "severity": "HIGH", "reach": 25},
+    "CVE-2026-0770": {"ssvc": "active", "cvss": 9.8, "severity": "CRITICAL", "reach": 8},
+    "CVE-2024-49039": {"ssvc": "active", "cvss": 8.8, "severity": "HIGH", "reach": 8},
+    "CVE-2025-31125": {"ssvc": "active", "cvss": 5.3, "severity": "MEDIUM", "reach": 51},
+    "CVE-2022-23134": {"ssvc": "active", "cvss": 3.7, "severity": "LOW", "reach": 25},
+    "CVE-2024-0001": {"ssvc": "none", "cvss": 7.5, "severity": "HIGH", "reach": 2},
+    "CVE-2024-0002": {"ssvc": "poc", "cvss": 6.1, "severity": "MEDIUM", "reach": 0},
+    "CVE-2024-0003": {"ssvc": null, "cvss": 5.0, "severity": "MEDIUM", "reach": 1},
+    "CVE-2024-0004": {"ssvc": "none", "cvss": 4.3, "severity": "MEDIUM", "reach": 0}
+  },
+  "tvm": {
+    "microsoft:windows_11": {"plants": [], "contrast": ["CVE-2024-0001", "CVE-2024-0002"]},
+    "apple:macos": {"plants": [], "contrast": ["CVE-2024-0003"]},
+    "microsoft:outlook_2016": {"plants": ["CVE-2023-23397"], "contrast": ["CVE-2024-0004"]},
+    "google:chrome": {"plants": [], "contrast": ["CVE-2024-0002", "CVE-2024-0003"]},
+    "microsoft:windows_server_2022": {"plants": ["CVE-2025-33073"], "contrast": ["CVE-2024-0001"]},
+    "microsoft:windows_server_2025": {"plants": ["CVE-2024-49039"], "contrast": ["CVE-2024-0004"]}
+  },
+  "trivy": {
+    "pypi:langflow": {"version": "1.7.3", "fixed": "", "vulns": [{"id": "GHSA-g22f-v6f7-2hrh", "cves": ["CVE-2026-0770"]}]},
+    "npm:vite": {"version": "6.2.0", "fixed": "6.2.4", "vulns": [{"id": "GHSA-4r4m-qw57-chr8", "cves": ["CVE-2025-31125"]}]},
+    "debian9:zabbix": {"version": "1:3.0.7+dfsg-3", "fixed": "1:3.0.32+dfsg-0+deb9u2", "vulns": [{"id": "DLA-2914-1", "cves": ["CVE-2022-23134"]}]},
+    "pypi:requests": {"version": "2.31.0", "fixed": "2.32.0", "vulns": [{"id": "GHSA-9wx4-h78v-vm56", "cves": ["CVE-2024-0001"]}]},
+    "npm:lodash": {"version": "4.17.20", "fixed": "4.17.21", "vulns": [{"id": "GHSA-35jh-r3h4-6jhm", "cves": ["CVE-2024-0002"]}, {"id": "GHSA-no-cve-0000", "cves": []}]},
+    "maven:jackson-databind": {"version": "2.13.4", "fixed": "2.13.4.2", "vulns": [{"id": "GHSA-rgv9-q543-rqg4", "cves": ["CVE-2024-0003"]}]}
+  }
+}

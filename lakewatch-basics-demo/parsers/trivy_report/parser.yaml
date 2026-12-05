@@ -1,0 +1,56 @@
+# Trivy JSON report (`trivy <target> --format json`, SchemaVersion 2).
+# Format: one JSON document per file (datasource format JSON). One row per report: the
+# datasource envelope can unwrap only a root-level array, and unwrapping Results[] would
+# lose ArtifactName (the scanned host or image).
+# Read the findings with variant_explode, for example:
+#   SELECT r.ArtifactName, v.value:VulnerabilityID::string AS cve, v.value:PkgName::string AS pkg
+#   FROM trivy_report r,
+#        LATERAL variant_explode(r.Results) AS res,
+#        LATERAL variant_explode(res.value:Vulnerabilities) AS v
+# Docs: https://trivy.dev/latest/docs/configuration/reporting/#json
+description: >
+  Trivy vulnerability scan report: one row per scanned artifact (host, image or file
+  system), with the scan targets, packages and vulnerabilities in Results.
+fields:
+  - name: SchemaVersion
+    type: STRING
+    required: true
+    comment: Version of the report schema (2).
+  - name: CreatedAt
+    type: STRING
+    comment: Time the report was created (RFC 3339).
+  - name: ArtifactName
+    type: STRING
+    required: true
+    observables: [hostname]
+    comment: Name of the scanned artifact (host name, image reference or path).
+  - name: ArtifactType
+    type: STRING
+    comment: Type of the artifact (vm, container_image, filesystem, repository, ...).
+  - name: Metadata
+    type: VARIANT
+    comment: Artifact metadata (OS family and name, image ID, repo tags, ...).
+  - name: OSFamily
+    type: STRING
+    path: Metadata.OS.Family
+    comment: Family of the scanned OS (for example windows, ubuntu, alpine).
+  - name: OSName
+    type: STRING
+    path: Metadata.OS.Name
+    comment: Version of the scanned OS.
+  - name: ImageID
+    type: STRING
+    path: Metadata.ImageID
+    comment: Image ID, for a container image.
+  - name: Results
+    type: VARIANT
+    scan_for_observables:
+      cve:
+        equals: [VulnerabilityID]
+    comment: >
+      One entry per scan target (Target, Class, Type), with Packages and Vulnerabilities
+      (VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Status, Severity, ...).
+time:
+  coalesce:
+    - path: CreatedAt
+      time_formats: ["#rfc3339"]

@@ -1,0 +1,72 @@
+# Zeek dhcp.log (JSON, one record per line: LogAscii::use_json=T).
+# One record per DHCP lease exchange (Zeek groups the messages of one exchange).
+# Documentation: https://docs.zeek.org/en/master/logs/dhcp.html
+description: >
+  Zeek DHCP log: one record per DHCP exchange, with the client MAC address,
+  the requested and assigned addresses, the client host name, and the lease.
+fields:
+  - name: uids
+    type: ARRAY
+    element:
+      type: STRING
+      observables: [trace_id]
+    comment: Connection IDs of the DHCP messages in this exchange (join to conn.log).
+  - name: client_addr
+    type: STRING
+    observables: [ip]
+    comment: IP address of the client.
+  - name: server_addr
+    type: STRING
+    observables: [ip]
+    comment: IP address of the DHCP server.
+  - name: client_port
+    type: INT
+    comment: Client port.
+  - name: server_port
+    type: INT
+    comment: Server port.
+  - name: mac
+    type: STRING
+    observables: [mac]
+    comment: Client hardware (MAC) address.
+  - name: host_name
+    type: STRING
+    observables: [hostname]
+    comment: Host name that the client sent (option 12).
+  - name: client_fqdn
+    type: STRING
+    observables: [hostname]
+    comment: FQDN that the client sent (option 81).
+  - name: domain
+    type: STRING
+    observables: [domain]
+    comment: Domain name that the server gave to the client (option 15).
+  - name: requested_addr
+    type: STRING
+    observables: [ip]
+    comment: IP address that the client requested.
+  - name: assigned_addr
+    type: STRING
+    observables: [ip]
+    comment: IP address that the server assigned.
+  - name: lease_time
+    type: DOUBLE
+    comment: Lease duration (seconds).
+  - name: client_message
+    type: STRING
+    comment: Message from the client in a DHCPDECLINE.
+  - name: server_message
+    type: STRING
+    comment: Message from the server in a DHCPNAK.
+  - name: msg_types
+    type: ARRAY
+    element:
+      type: STRING
+    comment: DHCP message types in the exchange (DISCOVER, OFFER, REQUEST, ACK, ...).
+  - name: duration
+    type: DOUBLE
+    comment: Time between the first and the last message of the exchange (seconds).
+time:
+  coalesce:
+    - path: ts
+      time_formats: ["#unix", "#rfc3339"]

@@ -1,0 +1,347 @@
+description: CrowdStrike FDR detection, prevention, tampering and quarantine events.
+fields:
+- name: event
+  type: VARIANT
+  copy_event: whole
+  comment: The complete FDR record, also the keys without a column of their own (read them as event:Key::type).
+- name: id
+  type: STRING
+- name: cid
+  type: STRING
+  observables:
+  - trace_id
+- name: aid
+  type: STRING
+  observables:
+  - trace_id
+- name: aip
+  type: STRING
+  observables:
+  - ip
+- name: ComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: event_platform
+  type: STRING
+- name: event_simpleName
+  type: STRING
+  required: true
+  validate:
+    contains_any:
+    - ProcessBlocked
+    - ScriptControlBlocked
+    - ModuleBlockedEventWithPatternId
+    - DriverLoadBlocked
+    - ThreadBlocked
+    - CustomIOABasicProcessDetectionInfoEvent
+    - CustomIOANetworkConnectionDetectionInfoEvent
+    - CustomIOADomainNameDetectionInfoEvent
+    - CustomIOAFileWrittenDetectionInfoEvent
+    - MpThreatDetection
+    - RootkitDetectionResponse
+    - EarlyExploitPivotDetect
+    - ZerologonExploitAttempt
+    - DnsServerSigRedExploitAttemptEtw
+    - DwmCompositionResourceExploitAttempt
+    - NtfsQueryEaExploitAttempt
+    - SuspiciousCreateSymbolicLink
+    - SuspiciousRegAsepUpdate
+    - SensorTampering
+    - FalconHostFileTamperingInfo
+    - FalconHostRegTamperingInfo
+    - WfpFilterTamperingFilterAdded
+    - WfpFilterTamperingFilterDeleted
+    - ScheduledTaskTamperingRegistryOperation
+    - AcUninstallConfirmation
+    - LsassHandleFromUnsignedModule
+    - SAMHashDumpFromUnsignedModule
+    - SuspiciousRawDiskReadFromUnsignedModule
+    - SuspiciousCredentialModuleLoad
+    - InjectedThreadFromUnsignedModule
+    - RegKeySecurityDecreasedFromUnsignedModule
+    - EventLogCleared
+    - ModifyServiceBinary
+    - WroteExeAndGeneratedServiceEvent
+    - RegistryOperationBlocked
+    - FirewallDisabled
+    - FirewallEnabled
+    - DetectionExcluded
+    - QuarantinedFile
+    - QuarantinedFileState
+    - QuarantineActionResult
+    - RemediationActionQuarantineFile
+    - RemediationActionMacroFile
+    - RemediationActionOfficeMacroFile
+    - RemediationMonitorQuarantineFile
+    - LSQuarantineEvent
+    - RansomwareFileAccessPattern
+    - MobileDetection
+    - MobileOsIntegrityStatus
+    - MobileOsForensicsReport
+    - AndroidInitServiceAdded
+    - AndroidInitServiceRemoved
+    - K8SAdmissionReviewResult
+    - K8SAdmissionReviewResultPrime
+    - CloudAssociateTreeIdWithRoot
+    - DcUsbDeviceBlocked
+    - DcUsbDevicePolicyViolation
+    - DcBluetoothDeviceBlocked
+    - DcBluetoothDevicePolicyViolation
+    - DcRemovableStorageDeviceBlocked
+    - DcRemovableStorageDevicePolicyViolation
+    - HttpRequestDetect
+    - HttpRequestV2Detect
+    - SmbClientShareLogonBruteForceSuspected
+    - SmbClientShareLogonBruteForceLowThreshold
+    - ActiveDirectoryIncomingPsExecExecution2
+    - DCSyncAttempted
+    - SensitiveWmiQuery
+    - ScreenshotTakenEtw
+    - ProcessExecOnSMBFile
+    - ProcessExecOnPackedExecutable
+    - DetectInfo
+- name: name
+  type: STRING
+- name: timestamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ContextTimeStamp
+  type: TIMESTAMP
+  time_formats:
+  - '#unix'
+- name: ConfigBuild
+  type: STRING
+- name: ConfigStateHash
+  type: STRING
+- name: EffectiveTransmissionClass
+  type: INT
+- name: Entitlements
+  type: INT
+- name: ContextProcessId
+  type: BIGINT
+- name: ContextThreadId
+  type: BIGINT
+- name: TreeId
+  type: STRING
+  observables:
+  - trace_id
+- name: ActionBlocked
+  type: INT
+- name: TemplateDisposition
+  type: INT
+- name: MpThreatStatusID
+  type: INT
+- name: Severity
+  type: INT
+- name: MpSeverityID
+  type: INT
+- name: PatternId
+  type: INT
+- name: MobileDetectionId
+  type: STRING
+- name: K8SAdmissionReviewUid
+  type: STRING
+- name: RemediationInstanceId
+  type: STRING
+- name: TemplateInstanceId
+  type: INT
+- name: MpThreatName
+  type: STRING
+- name: DetectName
+  type: STRING
+- name: DetectDescription
+  type: STRING
+- name: Technique
+  type: STRING
+- name: Tactic
+  type: STRING
+- name: TechniqueId
+  type: STRING
+  observables:
+  - mitre_attack_technique
+- name: TacticId
+  type: STRING
+- name: RootkitScanResult
+  type: INT
+- name: ImageFileName
+  type: STRING
+- name: ScriptContentName
+  type: STRING
+- name: DriverImageFileName
+  type: STRING
+- name: ResourceName
+  type: STRING
+- name: TargetFileName
+  type: STRING
+- name: ServiceDisplayName
+  type: STRING
+- name: ServiceImagePath
+  type: STRING
+- name: QuarantinedFileName
+  type: STRING
+- name: DeviceProduct
+  type: STRING
+- name: DeviceManufacturer
+  type: STRING
+- name: K8SAdmissionReviewAction
+  type: STRING
+- name: K8SResourceKind
+  type: STRING
+- name: K8SResourceName
+  type: STRING
+- name: SourceEndpointHostName
+  type: STRING
+  observables:
+  - hostname
+- name: SourceEndpointAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: UserName
+  type: STRING
+  observables:
+  - username
+- name: ClientComputerName
+  type: STRING
+  observables:
+  - hostname
+- name: WmiQuery
+  type: STRING
+- name: WmiNamespaceName
+  type: STRING
+- name: RemoteAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: FileSubType
+  type: INT
+- name: UserSid
+  type: STRING
+  observables:
+  - actor_id
+- name: TargetProcessId
+  type: BIGINT
+- name: CommandLine
+  type: STRING
+- name: ImageBaseName
+  type: STRING
+- name: SHA256HashData
+  type: STRING
+  observables:
+  - hash
+- name: LocalAddressIP4
+  type: STRING
+  observables:
+  - ip
+- name: LocalAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: ObjectNameEtw
+  type: STRING
+- name: ObjectTypeEtw
+  type: STRING
+- name: ScreenshotType
+  type: INT
+- name: SHA1HashData
+  type: STRING
+  observables:
+  - hash
+- name: MD5HashData
+  type: STRING
+  observables:
+  - hash
+- name: AuthenticodeHashData
+  type: STRING
+  observables:
+  - hash
+- name: DeviceUserSid
+  type: STRING
+  observables:
+  - actor_id
+- name: RemoteAddressIP6
+  type: STRING
+  observables:
+  - ip
+- name: UserPrincipal
+  type: STRING
+  observables:
+  - username
+- name: ParentProcessId
+  type: BIGINT
+- name: RawProcessId
+  type: BIGINT
+- name: UID
+  type: BIGINT
+- name: AuthenticationId
+  type: BIGINT
+- name: ParentCommandLine
+  type: STRING
+- name: Status
+  type: BIGINT
+- name: SymbolicLinkName
+  type: STRING
+- name: SymbolicLinkTarget
+  type: STRING
+- name: DesiredAccess
+  type: INT
+- name: RegObjectName
+  type: STRING
+- name: RegOperationType
+  type: INT
+- name: TargetCommandLineParameters
+  type: STRING
+- name: RegStringValue
+  type: STRING
+- name: RegType
+  type: INT
+- name: RegValueName
+  type: STRING
+- name: TargetSHA256HashData
+  type: STRING
+- name: ServiceStart
+  type: INT
+- name: ServiceType
+  type: INT
+- name: ServiceObjectName
+  type: STRING
+- name: ExclusionType
+  type: INT
+- name: QuarantinedFileState
+  type: INT
+- name: SourceFileName
+  type: STRING
+- name: PatternDisposition
+  type: BIGINT
+- name: DcPolicyId
+  type: STRING
+- name: DeviceSerialNumber
+  type: STRING
+- name: DcPolicyAction
+  type: INT
+- name: DeviceVendorId
+  type: INT
+- name: DevicePropertyFriendlyName
+  type: STRING
+- name: DeviceProductId
+  type: INT
+- name: DeviceInstanceId
+  type: STRING
+- name: HttpUrl
+  type: STRING
+- name: HttpMethod
+  type: STRING
+time:
+  coalesce:
+  - path: ContextTimeStamp
+    time_formats:
+    - '#unix'
+  - path: timestamp
+    time_formats:
+    - '#unix'
+    - '#rfc3339'
+  - path: UTCTimestamp
+    time_formats:
+    - '#unix'

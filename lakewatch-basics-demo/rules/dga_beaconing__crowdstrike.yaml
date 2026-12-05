@@ -1,0 +1,86 @@
+catalog_name: '{{catalog}}'
+schema_name: '{{schema}}'
+rule_name: dga_beaconing__crowdstrike
+description: 'Detects hosts querying a high volume of algorithmically generated domains, indicating potential malware
+  C2 communication via Domain Generation Algorithms. Source: {{schema}}.crowdstrike_dns.'
+severity: High
+category: Statistical
+fidelity: FIDELITY_MEDIUM
+objective: Identify compromised endpoints that are beaconing to command-and-control infrastructure using DGA domains.
+  The detection uses multiple heuristics including domain length, digit ratio, consonant-to-vowel ratio, mixed alphanumeric
+  patterns, and suspicious TLD usage to score domains and flag hosts querying many high-scoring domains.
+mitre:
+- taxonomy: Enterprise
+  tactic: Command and Control
+  technique_id: T1568
+  technique: Dynamic Resolution
+  sub_technique_id: T1568.002
+  sub_technique: Domain Generation Algorithms
+deduplication: DEDUPLICATION_DEFAULT
+deduplication_time_window: automatic
+schedule:
+  cron_expression: 0 30 18 * * ?
+  enabled: true
+output:
+  summary: DGA-like DNS queries from {client}
+  event_time_column: time
+  default_context: false
+  context:
+    host: '{host}'
+    dga_domain_count: '{dga_domain_count}'
+    top_dga_domain: '{top_dga_domain}'
+    avg_dga_score: '{avg_dga_score}'
+    tlds_used: '{tlds_used}'
+timerange:
+  extend_lookback: 0s
+annotations:
+  lw.base_rule: dga_beaconing
+  lw.source: crowdstrike
+  lw.source_table: '{{schema}}.crowdstrike_dns'
+batch:
+  warehouse_id: '{{warehouse_id}}'
+  sql:
+    query: |
+      WITH src AS (
+      SELECT time, lw_id, 'crowdstrike' AS source,
+             ComputerName AS host, aip AS src_ip, coalesce(aip, ComputerName) AS client,
+             CAST(NULL AS STRING) AS proc_name, lower(DomainName) AS query, IP4Records AS answers
+      FROM `{{catalog}}`.`{{schema}}`.crowdstrike_dns
+      WHERE event_simpleName IN ('DnsRequest', 'SuspiciousDnsRequest', 'DnsRequestResult')
+      ),
+      dns_events AS (
+        SELECT client, host, query AS domain, time,
+               CASE WHEN size(split(query, '\\.')) >= 2 THEN split(query, '\\.')[size(split(query, '\\.')) - 2] ELSE query END AS sld,
+               CASE WHEN size(split(query, '\\.')) >= 2 THEN split(query, '\\.')[size(split(query, '\\.')) - 1] ELSE '' END AS tld
+        FROM src
+        WHERE time >= TIMERANGE_NOW() - INTERVAL 7 DAYS AND time < TIMERANGE_NOW() AND query IS NOT NULL
+      ),
+      dga_candidates AS (
+        SELECT *, length(sld) AS sld_length,
+               length(regexp_replace(sld, '[^0-9]', '')) / CAST(length(sld) AS DOUBLE) AS digit_ratio,
+               CASE WHEN length(regexp_replace(lower(sld), '[^aeiou]', '')) > 0
+                    THEN length(regexp_replace(lower(sld), '[^bcdfghjklmnpqrstvwxyz]', ''))
+                         / CAST(length(regexp_replace(lower(sld), '[^aeiou]', '')) AS DOUBLE)
+                    ELSE 99.0 END AS consonant_vowel_ratio,
+               CASE WHEN sld RLIKE '[a-z]+[0-9]+[a-z]+' OR sld RLIKE '[0-9]+[a-z]+[0-9]+' THEN 1 ELSE 0 END AS mixed_alphanumeric,
+               length(regexp_extract(lower(sld), '[bcdfghjklmnpqrstvwxyz]{3,}', 0)) AS max_consonant_seq
+        FROM dns_events WHERE length(sld) >= 10
+      ),
+      scored AS (
+        SELECT *, least(100, greatest(0,
+                 (CASE WHEN sld_length > 15 THEN 25 WHEN sld_length > 12 THEN 15 WHEN sld_length > 9 THEN 5 ELSE 0 END)
+               + (CASE WHEN digit_ratio > 0.4 THEN 25 WHEN digit_ratio > 0.2 THEN 15 WHEN digit_ratio > 0.1 THEN 5 ELSE 0 END)
+               + (CASE WHEN consonant_vowel_ratio > 5 THEN 20 WHEN consonant_vowel_ratio > 3.5 THEN 12 WHEN consonant_vowel_ratio > 2.5 THEN 5 ELSE 0 END)
+               + (mixed_alphanumeric * 10)
+               + (CASE WHEN max_consonant_seq >= 5 THEN 15 WHEN max_consonant_seq >= 4 THEN 8 WHEN max_consonant_seq >= 3 THEN 3 ELSE 0 END)
+               + (CASE WHEN tld IN ('top', 'tk', 'xyz', 'cc', 'pw', 'ga', 'ml', 'cf', 'info', 'biz', 'club', 'work', 'date', 'stream') THEN 10 ELSE 0 END)
+             )) AS dga_score
+        FROM dga_candidates
+      )
+      SELECT client, any_value(host) AS host, count(DISTINCT domain) AS dga_domain_count, count(*) AS total_dga_queries,
+             round(avg(dga_score), 1) AS avg_dga_score, max(dga_score) AS max_dga_score, max_by(domain, dga_score) AS top_dga_domain,
+             concat_ws(', ', collect_set(tld)) AS tlds_used, min(time) AS first_seen, max(time) AS time
+      FROM scored
+      WHERE dga_score >= 50
+      GROUP BY client
+      HAVING count(DISTINCT domain) >= 20

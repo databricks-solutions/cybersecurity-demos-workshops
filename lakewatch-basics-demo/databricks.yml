@@ -1,0 +1,83 @@
+# Lakewatch SOC demo: schema, raw volume, the data generator job and the hunt notebooks.
+# Lakewatch parsers, datasources and rules have no bundle resource (REST only), so the socdemo CLI
+# manages them. See README.md.
+bundle:
+  name: lakewatch-basics-demo
+  engine: direct
+
+python:
+  venv_path: .venv
+  resources:
+    - 'resources_py:load_resources'
+  mutators:
+    # The Genie space file uses soc_demo_catalog.soc_demo; this rewrites it to ${var.catalog}.${var.schema}.
+    - 'genie_agent_retarget:retarget_genie_spaces'
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - .venv/**
+    - tests/**
+    - generator/tests/**
+    - generator/build_inventory_fixture.py
+    - resources_py/**
+    - dashboard/build_dashboard.py
+    - "**/__pycache__/**"
+
+variables:
+  catalog:
+    description: Catalog of the demo schema. It must be onboarded to Lakewatch.
+  schema:
+    description: Schema of the raw volume, parsed tables, helper functions and rules.
+    default: soc_demo
+  volume:
+    description: Managed volume for the raw logs.
+    default: raw
+  events_per_day:
+    description: Generated events per day for each source.
+    default: 100000
+  history_days:
+    description: >-
+      Days of history that the seed run writes. Pass the same value to `socdemo deploy
+      --history-days`. 15 or more gives the 14-day baselines of some rules their full history.
+    default: 10
+  generator_cron:
+    description: Daily generator run (Quartz cron, UTC). It writes the last 24 hours.
+    default: "0 50 16 * * ?"
+  daily_refresh_pause_status:
+    description: UNPAUSED keeps the incidents recent; PAUSED saves compute.
+    default: UNPAUSED
+
+  directory_listing:
+    description: >-
+      "true" where the volume's storage has no file events (on AWS: no S3 event notifications). The
+      generator job then runs the ingestion itself, with Lakewatch's ingestion notebooks patched to
+      directory listing. Pass `socdemo --directory-listing` too.
+    default: "false"
+  genie:
+    description: >-
+      Create the Genie space. Use true only after `socdemo deploy` (the space needs the parsed
+      tables); also set warehouse_id.
+    default: false
+  dashboard:
+    description: >-
+      Create the dashboard "SOC demo operations". Use true only after `socdemo deploy` (the
+      dashboard needs the views and the rule_catalog table); also set warehouse_id.
+    default: false
+  warehouse_id:
+    description: SQL warehouse of the Genie space and the dashboard (needed when genie or dashboard is true).
+    default: ""
+  genie_table_mapping:
+    description: Rewrite rules for genie_agent_retarget (keys are the names in the space file).
+    type: complex
+    default:
+      soc_demo_catalog.soc_demo: ${var.catalog}.${var.schema}
+
+targets:
+  # Pass the workspace and the catalog on the command line, for example
+  #   databricks bundle deploy -t demo -p <profile> --var catalog=<catalog>
+  # or add a target of your own here (copy this one, set workspace.profile and variables.catalog).
+  demo:
+    default: true

@@ -115,3 +115,21 @@ def test_finalize_and_the_generator_tasks_resolve_t0_the_same_way():
     root = Path(__file__).resolve().parents[1]
     for notebook in ("gen_all.py", "finalize.py"):
         assert "_state.resolve_t0(" in (root / notebook).read_text(), notebook
+
+
+def test_a_daily_run_that_starts_a_little_early_still_plants_incidents(tmp_path, monkeypatch):
+    """2026-12-06: the daily job often starts seconds or minutes earlier than the day before, so its window was
+    a little under 24 h and it planted no incidents (6 of 10 runs). Within PLANT_TOLERANCE_HOURS of a full window
+    the run plants them; the window itself stays exact (no duplicate events)."""
+    import config
+    for gap, plants in ((timedelta(hours=24), True), (timedelta(hours=23, minutes=59, seconds=30), True),
+                        (timedelta(hours=23, minutes=5), True), (timedelta(hours=22, minutes=50), False),
+                        (timedelta(hours=2), False)):
+        monkeypatch.setattr(config, "STREAM_WINDOW_HOURS", 24)
+        _state.write_state(tmp_path, T0 - gap)
+        hours = _state.prepare_window("stream", tmp_path, T0)
+        assert config.PLANT_INCIDENTS is plants, gap
+        assert hours == round(gap.total_seconds() / 3600, 4)
+    # the largest fixed incident offset (A: 21 h before T0, 1 h of follow-up) stays inside the shortest planted window
+    from _scenario import INCIDENT_OFFSETS
+    assert max(v for v in INCIDENT_OFFSETS.values() if v is not None) + 1 <= 24 - _state.PLANT_TOLERANCE_HOURS

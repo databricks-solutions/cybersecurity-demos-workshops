@@ -13,6 +13,10 @@ from pathlib import Path
 import config
 
 STATE_FILE = "_generator_state.json"
+# A daily run that starts up to this much earlier than a full window after the last run still plants the scripted
+# incidents (2026-12-06: the job often starts seconds or minutes early, and such runs planted nothing). The largest
+# fixed incident offset is 21 h before t0 (incident A, plus 1 h of follow-up), so it stays inside the window.
+PLANT_TOLERANCE_HOURS = 1.0
 
 
 def aware(t: datetime) -> datetime:
@@ -53,6 +57,6 @@ def prepare_window(mode: str, volume_base, t0: datetime) -> float | None:
         return None
     cap = config.STREAM_WINDOW_HOURS
     config.STREAM_WINDOW_HOURS = stream_window_hours(volume_base, t0)
-    # A short catch-up run (less than a full window since the last run) plants no scripted incidents.
-    config.PLANT_INCIDENTS = config.STREAM_WINDOW_HOURS >= cap
+    # A short catch-up run (clearly less than a full window since the last run) plants no scripted incidents.
+    config.PLANT_INCIDENTS = config.STREAM_WINDOW_HOURS >= cap - PLANT_TOLERANCE_HOURS
     return config.STREAM_WINDOW_HOURS

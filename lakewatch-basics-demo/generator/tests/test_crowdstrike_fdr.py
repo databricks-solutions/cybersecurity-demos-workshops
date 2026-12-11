@@ -279,3 +279,33 @@ def test_network_connect_ip4_is_outbound():
     ev = gen.make_network_connect_ip4(rng=gen._utils.make_rng(1), ts=ts, endpoint=cast.endpoints[0],
                                        remote_ip="203.0.113.5", remote_port=443)
     assert ev["ConnectionDirection"] == "0"
+
+
+def test_user_logon_client_computer_is_the_sensor_for_a_local_logon():
+    cast = s.build_cast(seed=1337)
+    ts = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
+    ev = gen.make_user_logon(rng=gen._utils.make_rng(1), ts=ts, endpoint=cast.endpoints[0], user=cast.users[0])
+    assert ev["ClientComputerName"] == cast.endpoints[0].hostname
+
+
+def test_user_logon_client_computer_is_the_client_for_a_network_logon():
+    cast = s.build_cast(seed=1337)
+    ts = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
+    ev = gen.make_user_logon(rng=gen._utils.make_rng(1), ts=ts, endpoint=cast.endpoints[0], user=cast.users[0],
+                             logon_type="3", remote_ip="10.0.0.9", client_hostname="srv-sql-01")
+    assert ev["ClientComputerName"] == "srv-sql-01"
+    # a remote logon without a known client name has no ClientComputerName (as in real FDR)
+    ev = gen.make_user_logon(rng=gen._utils.make_rng(1), ts=ts, endpoint=cast.endpoints[0], user=cast.users[0],
+                             logon_type="10", remote_ip="185.220.101.42")
+    assert "ClientComputerName" not in ev
+
+
+def test_incident_g_logons_name_the_previous_hop_as_the_client():
+    cast = s.build_cast(seed=1337)
+    t0 = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
+    logons = [ev for _ts, ev in gen._emit_incident_g(gen._utils.make_rng(12), t0, cast)
+              if ev["event_simpleName"] == "UserLogon"]
+    for i, ev in enumerate(logons):
+        assert ev["ClientComputerName"] == cast.lateral_path[i].hostname
+    # the last hop is a server -> DC logon, the case of lateral_pivot_to_domain_controller__crowdstrike
+    assert logons[-1]["ClientComputerName"].startswith("srv-sql-")

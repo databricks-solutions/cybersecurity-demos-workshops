@@ -262,7 +262,15 @@ def make_file_open_info(rng, ts, endpoint, target_filename):
     return ev
 
 
-def make_user_logon(rng, ts, endpoint, user, logon_type="11", remote_ip="127.0.0.1"):
+# Logon types whose client is another host (network, network cleartext, remote interactive):
+# ClientComputerName is that client, not the sensor host.
+_REMOTE_LOGON_TYPES = {"3", "8", "10"}
+
+
+def make_user_logon(rng, ts, endpoint, user, logon_type="11", remote_ip="127.0.0.1",
+                    client_hostname=None):
+    """``ClientComputerName`` is the client of the logon: the sensor host for a local logon, else
+    ``client_hostname``. A remote logon without a known client name has no ClientComputerName."""
     ev = _base(rng, ts, "UserLogon", endpoint)
     ev.update({
         "name": "UserLogonV8",
@@ -286,6 +294,11 @@ def make_user_logon(rng, ts, endpoint, user, logon_type="11", remote_ip="127.0.0
         "ContextProcessId": str(rng.randrange(10_000_000_000_000, 99_999_999_999_999)),
         "RemoteAddressIP4": remote_ip,
     })
+    client = client_hostname or (None if str(logon_type) in _REMOTE_LOGON_TYPES else endpoint.hostname)
+    if client:
+        ev["ClientComputerName"] = client
+    else:
+        del ev["ClientComputerName"]
     return ev
 
 
@@ -492,7 +505,7 @@ def _emit_incident_g(rng, t0, cast):
         out.append((hop_ts + timedelta(seconds=5),
                     make_user_logon(rng, hop_ts + timedelta(seconds=5), dst,
                                     cast.alice_suspect, logon_type=logon_type,
-                                    remote_ip=src.ip)))
+                                    remote_ip=src.ip, client_hostname=src.hostname)))
     return out
 
 

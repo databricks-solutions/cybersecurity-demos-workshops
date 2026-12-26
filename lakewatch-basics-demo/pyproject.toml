@@ -7,7 +7,7 @@ dependencies = ["databricks-sdk>=0.162", "pyyaml"]
 
 [project.optional-dependencies]
 # The bundle venv: PyDABs and the Genie space mutator (databricks.yml, python.mutators).
-dev = ["pytest", "databricks-bundles==1.24.0", "pydabs-genie-agent-retarget==0.2.0"]
+dev = ["pytest", "databricks-bundles==1.33.0", "pydabs-genie-agent-retarget==0.2.0"]
 
 [project.scripts]
 socdemo = "socdemo.cli:run"
